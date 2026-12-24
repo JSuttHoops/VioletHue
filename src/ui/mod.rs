@@ -1,8 +1,10 @@
 //! All geometry is expressed in Violet physical pixels. The paint pass
 //! produces the hit map used for the next gesture, in the same z-order.
 mod background;
+mod brand;
 mod deck;
 mod keyboard;
+mod reading;
 mod sheets;
 mod symbol;
 
@@ -66,7 +68,7 @@ impl Renderer {
         c.reset_clip();
         let repaint = std::mem::take(&mut app.repaint);
         if repaint == Repaint::Caret
-            && matches!(app.panel, Panel::Search | Panel::Find)
+            && matches!(app.panel, Panel::Search | Panel::Find | Panel::Instance)
             && let Some(caret) = &self.caret
         {
             app.dirty = false;
@@ -103,14 +105,17 @@ impl Renderer {
             }
             if app.panel != Panel::Page {
                 u.hits = Hits::default();
-                if app.tabs.active().is_some() || app.panel != Panel::Search {
+                if app.panel != Panel::Appearance
+                    && (app.tabs.active().is_some() || app.panel != Panel::Search)
+                {
                     let alpha = app.sheet.value(app.now);
                     u.c.round_rect_alpha(R(0, TOP, W, H), 0., 0xff171525, 0.18 * alpha);
                 }
                 u.hit(R(0, TOP, W, H), Action::Dismiss);
                 match app.panel {
-                    Panel::Search | Panel::Find => u.search(app),
+                    Panel::Search | Panel::Find | Panel::Instance => u.search(app),
                     Panel::Menu => u.menu(app),
+                    Panel::Appearance => u.appearance(app),
                     _ => u.sheet(app),
                 }
             } else if app.keyboard {
@@ -233,48 +238,11 @@ impl Ui<'_> {
             );
         }
     }
-    fn brand(&mut self, x: i32, y: i32, size: i32, t: f32) {
-        // Three overlapping transparent lenses form VioletHue's mark.
-        let r = size as f32 / 2.;
-        let offset = r * (0.32 + (1. - t) * 0.28);
-        for dy in -size..=size {
-            if y + dy < TOP || y + dy >= H {
-                continue;
-            }
-            for dx in -size..=size {
-                if x + dx < 0 || x + dx >= W {
-                    continue;
-                }
-                let u = dx as f32 * 0.82 - dy as f32 * 0.57236;
-                let v = dx as f32 * 0.57236 + dy as f32 * 0.82;
-                let mut col = self.c.get(x + dx, y + dy);
-                let mut on = false;
-                for (i, base) in [0xffc29cff, 0xff9763ff, 0xff6031db].iter().enumerate() {
-                    let f = (i as f32 - 1.) * offset;
-                    let d = (u * u + ((v - f) * 2.37).powi(2)).sqrt();
-                    let a = (r - d + 0.45).clamp(0., 1.);
-                    if a > 0. {
-                        let shade = mix(*base, 0xff3a168f, ((u / r + 1.) * 0.2).clamp(0., 0.45));
-                        col = mix(
-                            col,
-                            if on {
-                                mix(shade, 0xff320789, 0.38)
-                            } else {
-                                shade
-                            },
-                            a * 0.91,
-                        );
-                        on = true;
-                    }
-                }
-                if on {
-                    self.c.px[((y + dy) * W + x + dx) as usize] = col;
-                }
-            }
-        }
-    }
     fn empty<E: Engine>(&mut self, app: &Browser<E>, wash: &Background) {
-        let search = app.panel == Panel::Search;
+        let search = matches!(
+            app.panel,
+            Panel::Search | Panel::Providers | Panel::Instance
+        );
         wash.paint(self.c, TOP as usize, true);
         let cy = if search { 337 } else { 530 };
         let t = app.sheet.value(app.now);
@@ -346,13 +314,13 @@ impl Ui<'_> {
                     action = None;
                     {
                         let ms = app.now.saturating_sub(start);
-                        let overlap = if app.prefs.reduced_motion || ms >= LONG_LOAD_MS {
+                        let pulse = if app.prefs.reduced_motion || ms >= LONG_LOAD_MS {
                             1.
                         } else {
                             0.5 + 0.5 * ((ms % 1600) as f32 * std::f32::consts::TAU / 1600.).cos()
                         };
                         let center = (v.y0 + v.y1) / 2;
-                        self.brand(W / 2, center, 70, overlap);
+                        self.brand(W / 2, center, 70, pulse);
                         if ms >= LONG_LOAD_MS {
                             action = Some(("Stop loading", Action::Reload));
                         }
@@ -398,6 +366,10 @@ impl Ui<'_> {
         }
     }
     fn toolbar<E: Engine>(&mut self, app: &Browser<E>, tab: &Tab) {
+        if tab.status == Status::Ready && tab.current().reader_scroll.is_some() {
+            self.reading_bar(app, tab);
+            return;
+        }
         self.c.fill(R(0, BOTTOM, W, H), PAPER);
         self.c.fill(R(0, BOTTOM, W, BOTTOM + 1), RULE);
         let y = BOTTOM + 68;

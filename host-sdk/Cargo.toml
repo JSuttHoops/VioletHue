@@ -16,3 +16,6 @@ miniz_oxide = "0.8"
 
 [features]
 image-fonts = []
+
+[target.aarch64-unknown-linux-musl.dependencies]
+native = { package = "violet", path = "../build/sdk/apps/lib/violet" }

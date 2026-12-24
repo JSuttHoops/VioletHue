@@ -185,11 +185,18 @@ impl<E: Engine> Browser<E> {
             Intent::Invalid => self.alert("Check this address"),
             Intent::Open(url) => self.open(&url, self.query_new),
             Intent::Search(q) => {
-                if let Some(p) = self.prefs.provider {
-                    self.open(&p.query(&q), self.query_new);
+                // A missing or rejected instance must not silently route a
+                // query to a different provider, even after saving settings.
+                if let Some(p) = self.prefs.provider
+                    && (p != Provider::SearXNG || self.prefs.searx_endpoint.is_some())
+                {
+                    if let Some(url) = p.query(&q, self.prefs.searx_endpoint.as_deref()) {
+                        self.open(&url, self.query_new);
+                    } else {
+                        self.alert("Check the engine or shorten the search");
+                    }
                 } else {
-                    self.choose_from = Panel::Search;
-                    self.change(Panel::Providers);
+                    self.act(Action::Providers);
                 }
             }
         }

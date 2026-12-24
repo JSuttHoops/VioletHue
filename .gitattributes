@@ -9,6 +9,7 @@ LICENSE* text eol=lf
 *.py text eol=lf
 *.rs text eol=lf
 *.html text eol=lf
+*.svg text eol=lf
 *.toml text eol=lf
 *.cmd text eol=crlf
 *.csv text eol=lf

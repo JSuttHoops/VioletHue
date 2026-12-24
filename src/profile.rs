@@ -10,14 +10,29 @@ pub struct Pin {
     pub title: String,
 }
 
-#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Profile {
     pub pins: Vec<Pin>,
     pub provider: Option<Provider>,
+    pub searx_endpoint: Option<String>,
+    pub reading: crate::reading::Reading,
     pub reduced_motion: bool,
     pub solid_sheets: bool,
     pub larger_text: bool,
+}
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            pins: vec![],
+            provider: Some(Provider::DuckDuckGo),
+            searx_endpoint: None,
+            reading: Default::default(),
+            reduced_motion: false,
+            solid_sheets: false,
+            larger_text: false,
+        }
+    }
 }
 impl Profile {
     pub fn parse(raw: &str) -> Self {
@@ -25,6 +40,12 @@ impl Profile {
             return Self::default();
         }
         let mut p: Self = serde_json::from_str(raw).unwrap_or_default();
+        // Old profiles used null until the first provider choice.
+        p.provider.get_or_insert(Provider::DuckDuckGo);
+        p.searx_endpoint = p
+            .searx_endpoint
+            .as_deref()
+            .and_then(address::searx_endpoint);
         let mut seen = std::collections::HashSet::new();
         p.pins.retain_mut(|pin| {
             let Some(url) = address::validated(&pin.url) else {

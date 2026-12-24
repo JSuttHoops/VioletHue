@@ -5,6 +5,8 @@ use engine::violet::{Canvas, Rect};
 
 mod portable;
 pub use portable::Portable as Backend;
+#[cfg(not(violet_guest))]
+pub use portable::{fixture_layout, fixture_pictures};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
@@ -22,11 +24,14 @@ pub enum Request {
     Text(String),
     Key(u32),
     Find(String, i32),
-    Reader(Option<i32>),
+    Reader(Option<i32>, crate::reading::Reading),
 }
+
+pub type SiteLinks = std::sync::Arc<[(String, String)]>;
 
 #[derive(Debug)]
 pub enum Message {
+    SiteMenu(SiteLinks),
     Started,
     Location(String),
     Title(String),
@@ -56,6 +61,9 @@ pub trait Engine {
     }
     fn reader_available(&self, _id: Id) -> bool {
         false
+    }
+    fn reading_progress(&self, _id: Id) -> f32 {
+        0.0
     }
     /// Jump within a live document. A saved offset comes from history.
     fn jump(&mut self, _id: Id, _url: &str, _saved: Option<i32>) -> Option<i32> {

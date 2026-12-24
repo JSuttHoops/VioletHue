@@ -9,29 +9,54 @@ pub const ASSET_DIR: &str = "file:///violethue/";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Provider {
+    #[serde(alias = "Mojeek", alias = "Google")]
     DuckDuckGo,
     Brave,
-    Google,
+    SearXNG,
 }
 impl Provider {
-    pub const ALL: [Self; 3] = [Self::DuckDuckGo, Self::Brave, Self::Google];
+    pub const ALL: [Self; 3] = [Self::DuckDuckGo, Self::Brave, Self::SearXNG];
     pub fn name(self) -> &'static str {
         match self {
-            Self::DuckDuckGo => "DuckDuckGo",
-            Self::Brave => "Brave",
-            Self::Google => "Google",
+            Self::DuckDuckGo => "DuckDuckGo Lite",
+            Self::Brave => "Brave Search",
+            Self::SearXNG => "SearXNG",
         }
     }
-    pub fn query(self, text: &str) -> String {
+    pub fn query(self, text: &str, instance: Option<&str>) -> Option<String> {
+        let custom;
         let base = match self {
             Self::DuckDuckGo => "https://lite.duckduckgo.com/lite/",
             Self::Brave => "https://search.brave.com/search",
-            Self::Google => "https://www.google.com/search",
+            Self::SearXNG => {
+                custom = searx_endpoint(instance?)?;
+                &custom
+            }
         };
-        Url::parse_with_params(base, &[("q", text)])
-            .expect("constant search URL")
-            .into()
+        let url = Url::parse_with_params(base, &[("q", text)]).ok()?;
+        (url.as_str().len() <= LIMIT).then(|| url.into())
     }
+}
+
+/// Accept an instance root or its search endpoint. Discard any previous
+/// search and fragment before persisting a URL copied from a results page.
+pub fn searx_endpoint(input: &str) -> Option<String> {
+    let input = input.trim();
+    if input.chars().any(char::is_whitespace) {
+        return None;
+    }
+    let url = validated(input)?;
+    let mut path = url
+        .strip_prefix("https://")?
+        .split(['?', '#'])
+        .next()?
+        .trim_end_matches('/')
+        .to_string();
+    if !path.ends_with("/search") {
+        path.push_str("/search");
+    }
+    let endpoint = format!("https://{path}");
+    (endpoint.len() <= LIMIT - 4).then_some(endpoint)
 }
 
 pub fn local(s: &str) -> Option<&'static str> {
@@ -215,10 +240,46 @@ mod tests {
         );
         for provider in Provider::ALL {
             let text = "rock & roll + 旅行#1";
-            let url = Url::parse(&provider.query(text)).unwrap();
+            let query = provider.query(text, Some("https://meta.example")).unwrap();
+            let url = Url::parse(&query).unwrap();
             assert_eq!(url.query_pairs().count(), 1);
             assert_eq!(url.query_pairs().next().unwrap().1, text);
         }
+    }
+    #[test]
+    fn instance_endpoint_is_canonical_and_never_keeps_old_queries() {
+        for (input, expected) in [
+            ("  https://EXAMPLE.org/  ", "https://example.org/search"),
+            (
+                "https://example.org/search/?q=old#hi",
+                "https://example.org/search",
+            ),
+            (
+                "https://example.org:8443/meta/",
+                "https://example.org:8443/meta/search",
+            ),
+            (
+                "https://example.org/meta/search",
+                "https://example.org/meta/search",
+            ),
+        ] {
+            assert_eq!(searx_endpoint(input).as_deref(), Some(expected));
+            assert_eq!(searx_endpoint(expected).as_deref(), Some(expected));
+        }
+        for bad in [
+            "",
+            "http://example.org",
+            "https://user@host",
+            "https://x:0",
+            "https:///",
+            "https://a.b/x y",
+            "violethue://guide",
+            "javascript:alert(1)",
+        ] {
+            assert!(Provider::SearXNG.query("private", Some(bad)).is_none());
+        }
+        assert!(Provider::SearXNG.query("private", None).is_none());
+        assert!(Provider::Brave.query(&"&".repeat(LIMIT), None).is_none());
     }
     #[test]
     fn origin_and_internal_route_boundaries() {

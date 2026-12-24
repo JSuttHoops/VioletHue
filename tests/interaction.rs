@@ -283,9 +283,134 @@ fn loads(a: &App) -> usize {
 }
 
 #[test]
+fn lite_is_default_and_existing_profiles_keep_their_choice() {
+    for raw in ["", "{}", r#"{"provider":null}"#] {
+        assert_eq!(Profile::parse(raw).provider, Some(Provider::DuckDuckGo));
+    }
+    for old in ["Google", "Mojeek"] {
+        let p = Profile::parse(&format!(
+            r#"{{"provider":"{old}","reduced_motion":true,"pins":[{{"title":"News","url":"https://news.example/"}}]}}"#
+        ));
+        assert_eq!(p.provider, Some(Provider::DuckDuckGo));
+        assert!(p.reduced_motion && p.pinned("https://news.example/"));
+        assert!(!p.encode().contains(old));
+    }
+    let mut a = blank();
+    enter(&mut a, "violet os");
+    assert_eq!(
+        a.tabs.current().unwrap().url(),
+        "https://lite.duckduckgo.com/lite/?q=violet+os"
+    );
+    assert_eq!(loads(&a), 1);
+}
+
+#[test]
+fn engine_picker_and_directory_have_separate_touch_targets() {
+    let mut a = blank();
+    let mut renderer = Renderer::default();
+    let mut canvas = Canvas::new(720, 1600);
+    a.prefs.larger_text = true;
+    a.clipboard = Some("https://example.org/".into());
+    a.update(400);
+    renderer.draw(&mut a, &mut canvas);
+    assert_eq!(a.hits.at(68, 890), A::Providers);
+    a.act(A::Providers);
+    a.update(800);
+    renderer.draw(&mut a, &mut canvas);
+    for (i, provider) in Provider::ALL.into_iter().enumerate() {
+        assert_eq!(a.hits.at(227, 1111 + 125 * i as i32), A::Provider(provider));
+    }
+    assert_eq!(a.hits.at(342, 1461), A::InstanceDirectory);
+    a.act(A::Provider(Provider::SearXNG));
+    a.update(1200);
+    renderer.draw(&mut a, &mut canvas);
+    assert_eq!(a.hits.at(552, 846), A::Key(Key::Paste));
+    assert_eq!(a.hits.at(638, 1480), A::Key(Key::Enter));
+}
+
+#[test]
+fn instance_directory_opens_separately_without_submitting_the_draft() {
+    let mut a = blank();
+    let first = open(&mut a, "example.org");
+    a.act(A::Edit);
+    a.editor.insert("private search");
+    a.act(A::Providers);
+    a.act(A::InstanceDirectory);
+    assert_eq!(a.tabs.by_id(first).unwrap().url(), "https://example.org/");
+    assert_eq!(a.tabs.current().unwrap().url(), "https://searx.space/");
+    assert_eq!(a.prefs.provider, Some(Provider::DuckDuckGo));
+    assert_eq!(loads(&a), 2);
+}
+
+#[test]
+fn instance_paste_save_restore_and_forget() {
+    let mut a = blank();
+    a.editor.insert("blue & green");
+    a.clipboard = Some("https://meta.example/tools/search?q=discard#frag".into());
+    a.act(A::Providers);
+    a.act(A::Provider(Provider::SearXNG));
+    a.key(Key::Paste);
+    a.key(Key::Enter);
+    assert_eq!(a.panel, Panel::Search);
+    assert_eq!(a.editor.value, "blue & green");
+    assert!(a.save && a.engine.sent.is_empty());
+    let json = a.prefs.encode();
+    assert!(!json.contains("discard") && !json.contains("blue"));
+    a.prefs = Profile::parse(&json);
+    a.key(Key::Enter);
+    assert_eq!(
+        a.tabs.current().unwrap().url(),
+        "https://meta.example/tools/search?q=blue+%26+green"
+    );
+    a.act(A::Settings);
+    a.act(A::Providers);
+    a.act(A::Provider(Provider::SearXNG));
+    a.act(A::ForgetInstance);
+    assert_eq!(a.panel, Panel::Providers);
+    assert_eq!(a.prefs.provider, Some(Provider::DuckDuckGo));
+    assert!(a.prefs.searx_endpoint.is_none());
+}
+
+#[test]
+fn flower_icon_requires_an_explicit_settings_action() {
+    let mut a = blank();
+    a.act(A::InstallFlower);
+    assert!(!a.install_flower);
+    a.act(A::Settings);
+    assert!(!a.install_flower);
+    a.act(A::InstallFlower);
+    assert!(a.install_flower);
+    assert!(!a.home);
+}
+
+#[test]
+fn invalid_or_cancelled_instance_never_leaks_to_search() {
+    let mut a = blank();
+    a.editor.insert("draft");
+    a.act(A::Providers);
+    a.act(A::Provider(Provider::SearXNG));
+    enter(&mut a, "https://secret@invalid.org");
+    assert_eq!(a.panel, Panel::Instance);
+    assert!(a.toast.is_some() && !a.save);
+    a.key(Key::Escape);
+    a.key(Key::Escape);
+    assert_eq!(a.editor.value, "draft");
+    assert_eq!(a.prefs.provider, Some(Provider::DuckDuckGo));
+    a.prefs = Profile::parse(r#"{"provider":"SearXNG","searx_endpoint":"http://bad.org"}"#);
+    a.prefs = Profile::parse(&a.prefs.encode());
+    a.key(Key::Enter);
+    assert_eq!(a.panel, Panel::Providers);
+    assert!(a.engine.sent.is_empty());
+    a.act(A::Provider(Provider::SearXNG));
+    a.focus_changed(false);
+    assert!(a.editor.value.is_empty());
+}
+
+#[test]
 fn typing_and_choosing_a_provider_do_not_issue_requests() {
     let mut a = blank();
-    enter(&mut a, "deep blue & gold");
+    a.editor.insert("deep blue & gold");
+    a.act(A::Providers);
     assert_eq!(a.panel, Panel::Providers);
     a.act(A::Provider(Provider::Brave));
     assert!(a.tabs.all.is_empty());
@@ -302,12 +427,35 @@ fn typing_and_choosing_a_provider_do_not_issue_requests() {
 #[test]
 fn pasted_invalid_destination_is_never_a_fallback_search() {
     let mut a = blank();
-    a.prefs.provider = Some(Provider::Google);
+    a.prefs.provider = Some(Provider::Brave);
     enter(&mut a, "https://user:secret@example.org");
     assert!(a.engine.sent.is_empty());
     assert_eq!(a.panel, Panel::Search);
     assert_eq!(a.toast.as_ref().unwrap().0, "Check this address");
     assert!(!a.prefs.encode().contains("secret"));
+}
+
+#[test]
+fn disabled_reader_keeps_the_menu_open_and_does_not_replace_page_info() {
+    let mut app = blank();
+    open(&mut app, "example.com");
+    app.act(A::Menu);
+    app.update(app.now + 1000);
+    let mut canvas = Canvas::new(720, 1600);
+    Renderer::default().draw(&mut app, &mut canvas);
+    assert_eq!(app.hits.at(101, 1292), A::Idle);
+    assert_eq!(app.hits.at(360, 1133), A::Info);
+    assert_eq!(app.hits.at(274, 1292), A::Find);
+    app.act(A::Reader);
+    assert_eq!(app.panel, Panel::Menu);
+    assert!(
+        app.tabs
+            .current()
+            .unwrap()
+            .current()
+            .reader_scroll
+            .is_none()
+    );
 }
 
 #[test]
@@ -865,6 +1013,34 @@ fn find_keeps_the_page_visible_but_sends_keys_only_to_the_field() {
     assert!(app.engine.sent.is_empty());
     app.act(A::Pick(first));
     assert!(app.engine.sent.contains(&(first, Request::Visible(true))));
+}
+
+#[test]
+fn site_navigation_opens_only_for_the_active_tab_and_releases_links() {
+    let mut a = blank();
+    let other = open(&mut a, "other.test");
+    let id = open(&mut a, "reader.test");
+    let target = "https://reader.test/latest";
+    let menu = || Message::SiteMenu(vec![("Latest".to_string(), target.to_string())].into());
+    a.receive(other, menu());
+    assert_eq!(a.panel, Panel::Page);
+    a.receive(id, menu());
+    assert_eq!(a.panel, Panel::Navigation);
+    let mut r = Renderer::default();
+    let mut c = Canvas::new(720, 1600);
+    a.update(900);
+    r.draw(&mut a, &mut c);
+    assert_eq!(a.hits.at(244, 1372), A::SiteLink(0));
+    a.act(A::Back);
+    assert!(a.site_links.is_none());
+    a.act(A::SiteLink(0));
+    assert_ne!(a.tabs.current().unwrap().url(), target);
+    a.receive(id, menu());
+    a.act(A::SiteLink(0));
+    assert_eq!(a.panel, Panel::Page);
+    assert!(a.site_links.is_none());
+    assert_eq!(a.tabs.active(), Some(id));
+    assert_eq!(a.tabs.current().unwrap().url(), target);
 }
 
 #[test]

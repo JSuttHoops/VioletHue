@@ -25,10 +25,19 @@ impl<E: Engine> Browser<E> {
         self.toast = None;
         self.dirty = true;
         match self.panel {
-            Panel::Search | Panel::Find => {
+            Panel::Search | Panel::Find | Panel::Instance => {
                 if k == Key::Enter {
                     if self.panel == Panel::Search {
                         self.submit();
+                    } else if self.panel == Panel::Instance {
+                        if let Some(endpoint) = address::searx_endpoint(&self.editor.value) {
+                            self.prefs.searx_endpoint = Some(endpoint);
+                            self.prefs.provider = Some(Provider::SearXNG);
+                            self.changed_prefs();
+                            self.change(self.choose_from);
+                        } else {
+                            self.alert("Enter a valid HTTPS instance URL");
+                        }
                     } else {
                         self.act(Action::Match(1));
                     }
@@ -36,6 +45,9 @@ impl<E: Engine> Browser<E> {
                 }
                 if k == Key::Paste {
                     if let Some(s) = &self.clipboard {
+                        if self.panel == Panel::Instance {
+                            self.editor.clear();
+                        }
                         self.editor.insert(s);
                     }
                 } else {

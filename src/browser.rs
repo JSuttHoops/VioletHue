@@ -36,6 +36,7 @@ pub(crate) enum Repaint {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Panel {
+    Navigation,
     Page,
     Search,
     Menu,
@@ -44,6 +45,8 @@ pub enum Panel {
     Pins,
     Settings,
     Providers,
+    Instance,
+    Appearance,
     Pin,
     Clear,
     Pause,
@@ -59,10 +62,12 @@ pub enum Pref {
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
+    SiteLink(usize),
     Idle,
     Page,
     Dismiss,
     Home,
+    InstallFlower,
     Back,
     Forward,
     Reload,
@@ -89,11 +94,15 @@ pub enum Action {
     Pref(Pref),
     Providers,
     Provider(Provider),
+    ForgetInstance,
+    InstanceDirectory,
     Key(Key),
     ConfirmPause,
     Copy,
     Info,
     Reader,
+    Appearance,
+    SetReading(crate::reading::Reading),
     Guide,
     Find,
     Match(i32),
@@ -155,6 +164,7 @@ pub struct Browser<E: Engine> {
     pub now: u64,
     pub focused: bool,
     pub home: bool,
+    pub install_flower: bool,
     pub dirty: bool,
     pub(crate) repaint: Repaint,
     pub save: bool,
@@ -167,6 +177,7 @@ pub struct Browser<E: Engine> {
     pub hits: Hits,
     pub recent_pin: Option<Pin>,
     pub link_target: Option<String>,
+    pub site_links: Option<crate::web::SiteLinks>,
     pub paused: Option<Id>,
     pub query_new: bool,
     pub keyboard: bool,
@@ -178,6 +189,7 @@ pub struct Browser<E: Engine> {
     pub last_scroll: u64,
     return_to: Panel,
     choose_from: Panel,
+    saved_editor: Option<Editor>,
     pending: Option<Pending>,
     inspecting: Option<(Id, u64)>,
     live: HashSet<Id>,
@@ -202,6 +214,7 @@ impl<E: Engine> Browser<E> {
             now: 0,
             focused: true,
             home: false,
+            install_flower: false,
             dirty: true,
             repaint: Repaint::Full,
             save: false,
@@ -214,6 +227,7 @@ impl<E: Engine> Browser<E> {
             hits: Hits::default(),
             recent_pin: None,
             link_target: None,
+            site_links: None,
             paused: None,
             query_new: true,
             keyboard: false,
@@ -225,6 +239,7 @@ impl<E: Engine> Browser<E> {
             last_scroll: 0,
             return_to: Panel::Page,
             choose_from: Panel::Page,
+            saved_editor: None,
             pending: None,
             inspecting: None,
             live: HashSet::new(),
@@ -248,6 +263,12 @@ impl<E: Engine> Browser<E> {
         self.dirty = true;
     }
     fn change(&mut self, next: Panel) {
+        if next != Panel::Navigation {
+            self.site_links = None;
+        }
+        if self.panel == Panel::Instance && next != Panel::Instance {
+            self.editor = self.saved_editor.take().unwrap_or_default();
+        }
         self.inspecting = None;
         if next != Panel::Link {
             self.link_target = None;
@@ -328,6 +349,7 @@ impl<E: Engine> Browser<E> {
         if !on {
             self.keyboard = false;
             self.clipboard = None;
+            self.saved_editor = None;
             self.editor = Editor::default();
             self.pending = None;
             self.recent_pin = None;
@@ -401,7 +423,8 @@ impl<E: Engine> Browser<E> {
                     t.status = Status::Ready;
                     if let Some(offset) = t.current().reader_scroll {
                         if self.engine.reader_available(id) {
-                            self.engine.send(id, Request::Reader(Some(offset)));
+                            self.engine
+                                .send(id, Request::Reader(Some(offset), self.prefs.reading));
                         } else {
                             t.set_reader(None);
                         }
@@ -435,6 +458,13 @@ impl<E: Engine> Browser<E> {
                 }
             }
             Message::Scroll(y) => t.set_scroll(y),
+            Message::SiteMenu(links) => {
+                if active && self.panel == Panel::Page && !links.is_empty() {
+                    self.keyboard = false;
+                    self.site_links = Some(links);
+                    self.change(Panel::Navigation);
+                }
+            }
             Message::Link(url) => {
                 if active && self.panel == Panel::Page {
                     self.open(&url, false);
@@ -555,7 +585,7 @@ impl<E: Engine> Browser<E> {
         self.live.len()
     }
     fn blinking(&self) -> bool {
-        matches!(self.panel, Panel::Search | Panel::Find)
+        matches!(self.panel, Panel::Search | Panel::Find | Panel::Instance)
             && !self.prefs.reduced_motion
             && !self.editor.selected
     }

@@ -16,8 +16,40 @@ pub(super) struct Window {
 }
 
 impl Window {
+    /// A Reader switch or reflow can change every image rectangle at the
+    /// same scroll offset. Keep useful cached pixels and replan immediately.
+    pub(super) fn relayout(&mut self, images: &[layout::ImageSlot], y: i32, h: i32) {
+        self.area = None;
+        self.plan(images, y, h);
+    }
+
     pub(super) fn get(&self, key: &str) -> Option<&image::DecodedImage> {
         self.decoded.get(key)
+    }
+
+    /// Unknown dimensions get a reserved slot. Fit the decoded image
+    /// inside that box without distorting it or moving text during a scroll.
+    pub(super) fn fit_images(&self, page: &mut layout::Layout) {
+        for (&item, &index) in &page.image_items {
+            let slot = &page.images[index];
+            if slot.cover {
+                continue;
+            }
+            let Some(image) = self.get(&slot.src) else {
+                continue;
+            };
+            let layout::Item::Fill { r, .. } = &mut page.items[item] else {
+                continue;
+            };
+            let bounds = slot.rect;
+            let scale = (bounds.width() as f32 / image.width.max(1) as f32)
+                .min(bounds.height() as f32 / image.height.max(1) as f32);
+            let w = (image.width as f32 * scale).round().max(1.) as i32;
+            let h = (image.height as f32 * scale).round().max(1.) as i32;
+            let x = bounds.x0 + (bounds.width() - w) / 2;
+            let y = bounds.y0 + (bounds.height() - h) / 2;
+            *r = engine::violet::Rect::new(x, y, x + w, y + h);
+        }
     }
 
     pub(super) fn budget(&self) -> usize {
@@ -108,6 +140,8 @@ mod tests {
 
     fn slot(name: &str, y: i32, width: i32) -> layout::ImageSlot {
         layout::ImageSlot {
+            cover: false,
+            mask: None,
             rect: Rect::new(0, y, width, y + 110),
             src: name.into(),
             alt: String::new(),
@@ -145,6 +179,35 @@ mod tests {
         assert!(w.get("thumb").is_none());
         assert_eq!(w.budget(), BUDGET);
         assert!(!w.insert(Pictures::from([("hero".into(), photo(1))])));
+    }
+
+    #[test]
+    fn unknown_image_dimensions_fit_without_resizing_the_column() {
+        let mut page = layout::Layout::default();
+        let mut window = Window::default();
+        page.images.push(slot("photo", 100, 220));
+        let rect = page.images[0].rect;
+        page.items.push(layout::Item::Fill { r: rect, color: 0 });
+        page.image_items.insert(0, 0);
+        window.decoded.insert("photo".into(), photo(1));
+        window.fit_images(&mut page);
+        let layout::Item::Fill { r, .. } = page.items[0] else {
+            panic!()
+        };
+        assert_eq!((r.x0, r.y0, r.width(), r.height()), (55, 100, 110, 110));
+        assert_eq!(page.images[0].rect.width(), 220);
+    }
+
+    #[test]
+    fn reader_replans_at_the_same_offset_and_reuses_shared_photos() {
+        let mut w = Window::default();
+        let shared = slot("shared", 60, 220);
+        w.batch(std::slice::from_ref(&shared), 0, 740);
+        assert!(w.insert(Pictures::from([("shared".into(), photo(50))])));
+        let reading = [shared, slot("article", 250, 550)];
+        w.relayout(&reading, 0, 740);
+        assert_eq!(w.batch(&reading, 0, 740), [("article".into(), 550)]);
+        assert!(w.get("shared").is_some());
     }
 
     #[test]

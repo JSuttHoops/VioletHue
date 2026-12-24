@@ -65,16 +65,11 @@ impl Ui<'_> {
             INK,
             Action::Reload,
         );
-        let first = if tab.status == Status::Ready && a.engine.reader_available(tab.id) {
-            if tab.current().reader_scroll.is_some() {
-                (Icon::Globe, "Web page", Action::Reader)
-            } else {
-                (Icon::Book, "Reader", Action::Reader)
-            }
-        } else if a.can_zoom() {
-            (Icon::ZoomIn, "Zoom in", Action::Zoom(1))
+        let readable = tab.status == Status::Ready && a.engine.reader_available(tab.id);
+        let first = if readable && tab.current().reader_scroll.is_some() {
+            (Icon::Globe, "Web page", Action::Reader)
         } else {
-            (Icon::Info, "Page info", Action::Info)
+            (Icon::Book, "Reader", Action::Reader)
         };
         let second = if E::CAN_FIND {
             (Icon::Find, "Find", Action::Find)
@@ -91,12 +86,36 @@ impl Ui<'_> {
             let x = 101 + 173 * i as i32;
             let cy = top + 236;
             let tile = R(x - 75, cy - 75, x + 75, cy + 75);
-            let pressed = self.pressed(&act);
-            self.c
-                .round_rect(tile, 42., if pressed { LILAC } else { 0xffe8e7ec });
-            self.icon(icon, x, cy, 51, if pressed { PRIMARY } else { INK });
-            self.mid(text, x, cy + 110, 164, medium(self.size(24), INK));
-            self.hit(R(x - 83, cy - 79, x + 83, cy + 142), act);
+            let enabled = act != Action::Reader || readable;
+            let pressed = enabled && self.pressed(&act);
+            self.c.round_rect(
+                tile,
+                42.,
+                if !enabled {
+                    0xffefeff3
+                } else if pressed {
+                    LILAC
+                } else {
+                    0xffe8e7ec
+                },
+            );
+            self.icon(
+                icon,
+                x,
+                cy,
+                51,
+                if pressed { PRIMARY } else { color(enabled) },
+            );
+            self.mid(
+                text,
+                x,
+                cy + 110,
+                164,
+                medium(self.size(24), color(enabled)),
+            );
+            if enabled {
+                self.hit(R(x - 83, cy - 79, x + 83, cy + 142), act);
+            }
         }
         let ct = a.tabs.all.len();
         let title = format!("{ct} {}", if ct == 1 { "tab" } else { "tabs" });
@@ -123,6 +142,11 @@ impl Ui<'_> {
 
     pub(super) fn sheet<E: Engine>(&mut self, a: &Browser<E>) {
         let (title, height) = match a.panel {
+            Panel::Navigation => (
+                "Site navigation",
+                (a.site_links.as_deref().unwrap_or_default().len() as i32 * 108 + 218)
+                    .clamp(440, 1298),
+            ),
             Panel::Tabs => (
                 "Tabs",
                 (a.tabs.all.len() as i32 * 142 + 286).clamp(525, 1298),
@@ -131,8 +155,11 @@ impl Ui<'_> {
                 "Pins",
                 (a.prefs.pins.len() as i32 * 142 + 276).clamp(492, 1298),
             ),
-            Panel::Settings => ("Settings", 1160),
-            Panel::Providers => ("Choose search provider", 596),
+            Panel::Settings => (
+                "Settings",
+                if a.prefs.pins.is_empty() { 1160 } else { 1264 },
+            ),
+            Panel::Providers => ("Search engine", 702),
             Panel::Clear => ("Clear pins?", 530),
             Panel::Pin => ("Save this address?", 700),
             Panel::Link => ("Link", 700),
@@ -164,27 +191,62 @@ impl Ui<'_> {
         self.c.circle(642., (top + 94) as f32, 37., FIELD);
         self.button(Icon::Close, 642, top + 94, 34, INK, Action::Dismiss);
         match a.panel {
-            Panel::Settings => self.settings(a, top),
+            Panel::Settings => self.settings(a, top, height),
+            Panel::Navigation => self.navigation(a, top),
             Panel::Tabs | Panel::Pins => self.list(a, top),
             Panel::Providers => {
                 for (i, p) in Provider::ALL.into_iter().enumerate() {
-                    self.row(
-                        top + 212 + i as i32 * 109,
-                        Icon::Search,
+                    let y = top + 213 + i as i32 * 125;
+                    let selected = a.prefs.provider == Some(p);
+                    let action = Action::Provider(p);
+                    let row = R(26, y - 59, W - 26, y + 59);
+                    if selected || self.pressed(&action) {
+                        self.c.round_rect(row, 33., LILAC);
+                    }
+                    self.hit(row, action);
+                    if selected {
+                        self.icon(Icon::Check, 73, y, 39, PRIMARY);
+                    } else {
+                        self.c.circle(73., y as f32, 15., RULE);
+                        self.c.circle(73., y as f32, 12., PAPER);
+                    }
+                    let host;
+                    let subtitle = match p {
+                        Provider::DuckDuckGo => "Works without JavaScript",
+                        Provider::Brave => "Results may be limited",
+                        Provider::SearXNG => {
+                            host = a.prefs.searx_endpoint.as_deref().map(address::host);
+                            host.as_deref().unwrap_or("Add an instance")
+                        }
+                    };
+                    self.left(
                         p.name(),
-                        "",
-                        Action::Provider(p),
-                        if a.prefs.provider == Some(p) {
-                            Some(true)
-                        } else {
-                            None
-                        },
+                        118,
+                        y - 21,
+                        460,
+                        medium(self.size(30), if selected { PURPLE } else { INK }),
                     );
+                    self.left(subtitle, 118, y + 23, 500, regular(self.size(23), MUTED));
+                    if p == Provider::SearXNG {
+                        self.icon(Icon::Forward, 643, y, 31, PRIMARY);
+                    }
+                }
+                let link = R(87, top + 525, W - 87, top + 602);
+                if self.pressed(&Action::InstanceDirectory) {
+                    self.c.round_rect(link, 36., LILAC);
                 }
                 self.mid(
-                    "Only submitted searches leave VioletHue.",
+                    "Need an instance? Click here!",
                     W / 2,
-                    top + 526,
+                    top + 563,
+                    540,
+                    medium(self.size(26), PURPLE),
+                );
+                self.hit(link, Action::InstanceDirectory);
+                self.mid(
+                    "Suggestions come from your tabs and pins.",
+                    W / 2,
+                    top + 648,
                     W - 56,
                     regular(25, MUTED),
                 );
@@ -388,13 +450,13 @@ impl Ui<'_> {
         } else if switch == Some(true) {
             self.icon(Icon::Check, 646, y, 36, PRIMARY);
         } else {
-            let w = self.f.regular(26.).width(value).min(205);
+            let w = self.f.regular(26.).width(value).min(226);
             self.left(value, 615 - w, y, w + 3, regular(26, MUTED));
             self.icon(Icon::Forward, 651, y, 26, FAINT);
         }
         self.hit(r, action);
     }
-    fn settings<E: Engine>(&mut self, a: &Browser<E>, top: i32) {
+    fn settings<E: Engine>(&mut self, a: &Browser<E>, top: i32, height: i32) {
         let p = &a.prefs;
         self.row(
             top + 207,
@@ -439,10 +501,18 @@ impl Ui<'_> {
             Action::Guide,
             None,
         );
-        self.row(top + 877, Icon::Home, "Violet Home", "", Action::Home, None);
+        self.row(
+            top + 877,
+            Icon::Globe,
+            "Use flower on Home",
+            "",
+            Action::InstallFlower,
+            None,
+        );
+        self.row(top + 981, Icon::Home, "Violet Home", "", Action::Home, None);
         if !p.pins.is_empty() {
             self.row(
-                top + 979,
+                top + 1085,
                 Icon::Trash,
                 "Clear pins",
                 "",
@@ -453,7 +523,7 @@ impl Ui<'_> {
         self.mid(
             &format!("VioletHue {}   ·   {}", env!("CARGO_PKG_VERSION"), E::NAME),
             W / 2,
-            top + 1086,
+            top + height - 74,
             W - 58,
             regular(self.size(23), MUTED),
         );
@@ -465,6 +535,41 @@ impl Ui<'_> {
         self.c
             .round_rect(R(W - 25, pos, W - 19, pos + bar), 3., FAINT);
     }
+    fn navigation<E: Engine>(&mut self, a: &Browser<E>, top: i32) {
+        let links = a.site_links.as_deref().unwrap_or_default();
+        let first = top + 158;
+        let bottom = H - 60;
+        self.list_max = (links.len() as i32 * 108 - (bottom - first)).max(0);
+        self.c.set_clip(R(0, first, W, bottom));
+        for (i, (label, url)) in links.iter().enumerate() {
+            let y = first + 54 + i as i32 * 108 - a.list_y;
+            if y + 54 <= first || y - 54 >= bottom {
+                continue;
+            }
+            let action = Action::SiteLink(i);
+            if self.pressed(&action) {
+                self.c.round_rect(R(23, y - 52, W - 23, y + 52), 26., LILAC);
+            }
+            self.left(label, 46, y - 18, 554, medium(self.size(30), INK));
+            self.left(
+                &address::host(url),
+                46,
+                y + 22,
+                554,
+                regular(self.size(22), MUTED),
+            );
+            self.icon(Icon::Forward, 646, y, 27, PRIMARY);
+            self.hit(
+                R(23, (y - 54).max(first), W - 23, (y + 54).min(bottom)),
+                action,
+            );
+        }
+        self.c.reset_clip();
+        if self.list_max > 0 {
+            self.scrollbar(first, bottom, a.list_y);
+        }
+    }
+
     fn list<E: Engine>(&mut self, a: &Browser<E>, top: i32) {
         let tabs = a.panel == Panel::Tabs;
         let count = if tabs {

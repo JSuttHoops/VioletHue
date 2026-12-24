@@ -1,0 +1,22 @@
+# VioletHue credits
+
+## Browser and typography
+
+- [VioletOS Ladybird](https://github.com/Immortal-Protocols/VioletOS/tree/ede6453b139adcd96c446c29d8a8f24e11a552da/apps/open/ladybird) provides the native Rust browser, networking, style, layout, article extraction and painting. The Violet SDK provides the on-device UI and fonts. See the [VioletOS notice](engine/LICENSE-VioletOS).
+- [Ladybird](https://github.com/LadybirdBrowser/ladybird) provides the Rust HTML parser and AK bindings. See the [Ladybird notice](engine/LICENSE-Ladybird). [Preparation](tools/prepare.py) pins both source trees. VioletHue adaptations live in this repository.
+- [Source Serif 4](https://github.com/adobe-fonts/source-serif) Regular and Semibold are by Adobe. The packaged fonts use the [SIL Open Font License 1.1](fonts/LICENSE.md).
+- [Reeeed](https://github.com/nate-parrott/reeeed) inspired the Reader presentation.
+
+## CSS layout
+
+The row flex and grid adapter uses [Taffy 0.7.7](https://crates.io/crates/taffy/0.7.7) with the tree, flexbox, grid and standard library features. Taffy’s contributors and the original Stretch authors are credited in the [MIT notice](engine/LICENSE-Taffy.md). VioletHue builds a short-lived tree for each supported container and uses the existing browser for measurement, text, links, controls and drawing.
+
+The additional dependencies brought in by this integration are [grid 0.15.0](https://crates.io/crates/grid/0.15.0) by Armin Becher ([MIT](engine/LICENSE-grid)), [slotmap 1.1.1](https://crates.io/crates/slotmap/1.1.1) by Orson Peters ([Zlib](engine/LICENSE-slotmap)) and the build dependency [version_check 0.9.5](https://crates.io/crates/version_check/0.9.5) by Sergio Benitez ([MIT option](engine/LICENSE-version_check)).
+
+## Graphics and other dependencies
+
+- [percent-encoding](https://crates.io/crates/percent-encoding) and [base64](https://crates.io/crates/base64) decode embedded SVG data before the same static image checks used for downloaded icons.
+
+- [image-webp](https://crates.io/crates/image-webp) decodes static WebP images. [resvg and usvg](https://github.com/linebender/resvg) and [tiny-skia](https://github.com/linebender/tiny-skia) render the supported SVG subset.
+- [Serde and serde_json](https://serde.rs/), [url](https://github.com/servo/rust-url), [libc](https://github.com/rust-lang/libc), [fontdue](https://github.com/mooman219/fontdue), [rustls](https://github.com/rustls/rustls), [webpki-roots](https://github.com/rustls/webpki-roots) and [miniz_oxide](https://github.com/Frommi/miniz_oxide) support the app and SDK adapter. [Cargo.lock](Cargo.lock) records exact versions.
+- The host visual checks use [Pillow](https://python-pillow.org/), [psutil](https://github.com/giampaolo/psutil) and optionally [Playwright](https://playwright.dev/python/) with Google Chrome. These tools run on the development computer.

@@ -8,11 +8,8 @@ publish = false
 path = "lib.rs"
 
 [dependencies]
+taffy = { version = "0.7.7", default-features = false, features = ["std", "taffy_tree", "grid", "flexbox"] }
 ak = { path = "../build/sdk/build/ladybird/AK/Rust" }
 libweb_html_tokenizer = { path = "../build/sdk/build/ladybird/Libraries/LibWeb/HTML/Parser/Rust" }
 
-[target.'cfg(all(target_arch = "aarch64", target_os = "linux", target_env = "musl"))'.dependencies]
-violet = { path = "../build/sdk/apps/lib/violet" }
-
-[target.'cfg(not(all(target_arch = "aarch64", target_os = "linux", target_env = "musl")))'.dependencies]
 violethue-host = { path = "../host-sdk" }

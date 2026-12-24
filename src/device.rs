@@ -11,6 +11,39 @@ use violethue::{
     web::{Backend, Engine},
 };
 
+// VioletOS reserves a small shared set of 16 × 16, single-color Home icons.
+// Only claim an empty slot on request. Preserve any design the owner drew.
+fn install_flower() -> &'static str {
+    use violet::look;
+    const ID: &str = "violethue";
+    const FLOWER: [u16; 16] = [
+        0b0001_1110_0111_1000,
+        0b0011_0011_1100_1100,
+        0b0010_0001_1000_0100,
+        0b0011_0000_0000_1100,
+        0b0111_0011_1100_1110,
+        0b1100_0110_0110_0011,
+        0b1000_1010_0101_0001,
+        0b1000_1111_1111_0001,
+        0b1000_1010_0101_0001,
+        0b1100_0110_0110_0011,
+        0b0111_0011_1100_1110,
+        0b0001_1000_0001_1000,
+        0b0000_1000_0001_0000,
+        0b0000_1100_0011_0000,
+        0b0000_0111_1110_0000,
+        0b0000_0000_0000_0000,
+    ];
+    look::refresh();
+    match look::look().own_icon(ID) {
+        Some(&FLOWER) => "Flower already on Home",
+        Some(_) => "Custom icon kept",
+        None if !look::set_own_icon(ID, Some(FLOWER)) => "No free Home icon slots",
+        None if look::look().own_icon(ID) == Some(&FLOWER) => "Flower added to Home",
+        None => "Couldn’t save Home icon",
+    }
+}
+
 fn load_profile() -> (Profile, Journal) {
     let _ = std::fs::create_dir_all("/data/violethue");
     let mut journal = Journal::new("violethue/prefs");
@@ -58,6 +91,9 @@ pub fn run() -> std::io::Result<()> {
                 app.alert("Couldn’t write preferences");
             }
         }
+        if std::mem::take(&mut app.install_flower) && app.focused {
+            app.alert(install_flower());
+        }
         if std::mem::take(&mut app.home) {
             app.focus_changed(false);
             painter.clear();
@@ -68,6 +104,7 @@ pub fn run() -> std::io::Result<()> {
             screen.show(&canvas, damage);
             samples.presented(&app);
         }
+        samples.observe(&app);
         for e in input.events(app.delay())? {
             app.now = elapsed();
             let stamp = if e.t_us == 0 { app.now } else { e.t_us / 1000 };

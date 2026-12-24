@@ -1,7 +1,11 @@
 //! Native VioletOS parser, networking, layout, forms and painting.
+mod codecs;
 mod images;
+mod menus;
+mod mobile;
 mod reader;
 mod search;
+mod sheets;
 use reader::Reader;
 
 use super::{Engine, Id, Message, Request};
@@ -58,11 +62,46 @@ fn destination(url: &native::Url) -> Option<String> {
 }
 
 struct Content {
+    menus: Vec<super::SiteLinks>,
     location: String,
     doc: dom::Document,
     computed: Vec<style::Style>,
     use_ui_fonts: bool,
     reader: Option<Reader>,
+}
+
+#[cfg(not(violet_guest))]
+pub fn fixture_pictures(page: &Layout) -> BTreeMap<String, image::DecodedImage> {
+    page.images
+        .iter()
+        .filter_map(|img| {
+            Some((
+                img.src.clone(),
+                codecs::inline(&img.src, img.rect.width() as u32)?,
+            ))
+        })
+        .collect()
+}
+
+#[cfg(not(violet_guest))]
+pub fn fixture_layout(html: &str) -> (Layout, Fonts) {
+    engine::register_names();
+    let mut doc = dom::parse(html);
+    mobile::choose_sources(&mut doc);
+    mobile::prepare(&mut doc);
+    let sheet = sheets::assemble(&doc, &[], |_| Vec::new());
+    let mut styles = style::mobile_styles(&mut doc, &sheet, None);
+    menus::discover(&mut doc, &mut styles, "https://example.org/");
+    mobile::adjust(&doc, &mut styles);
+    let fonts = if can_share_ui_fonts(&doc) {
+        Fonts::faceplate()
+    } else {
+        Fonts::regular_and_bold()
+    };
+    (
+        layout::layout_with_vectors(&doc, &styles, &fonts, W, true),
+        fonts,
+    )
 }
 
 /// Both weights of Violet's compact Inter subset are already in use in
@@ -130,6 +169,7 @@ enum Work {
 }
 
 struct Document {
+    menus: Vec<super::SiteLinks>,
     url: String,
     fonts: Fonts,
     layout: Layout,
@@ -151,13 +191,20 @@ impl Drop for Document {
     }
 }
 impl Document {
+    fn display_fonts(&self) -> Fonts {
+        self.reader
+            .as_ref()
+            .and_then(Reader::fonts)
+            .unwrap_or_else(|| self.fonts.clone())
+    }
     fn scroll(&mut self, to: i32) -> i32 {
         self.y = to.clamp(0, (self.layout.height - self.height).max(0));
+        self.layout.place_pinned(self.y, self.height);
         self.y
     }
     fn find(&mut self, s: &str, step: i32) {
         if step == 0 {
-            let fonts = &self.fonts;
+            let fonts = self.display_fonts();
             self.matches.clear();
             self.selected = 0;
             let items = &self.layout.items;
@@ -217,33 +264,7 @@ fn parse_page(html: &str, site: Option<&native::Url>) -> (dom::Document, bool) {
     (raw, true)
 }
 
-fn linked_styles(doc: &dom::Document, base: &native::Url) -> Vec<native::Url> {
-    // Document handles start at one. Match stock Ladybird's six-sheet
-    // limit and media query filter before scheduling any network work.
-    let mut urls = Vec::new();
-    for i in 1..=doc.nodes.len() {
-        if doc.name(i) == "link"
-            && doc.attribute(i, "rel").is_some_and(|v| {
-                v.split_ascii_whitespace()
-                    .any(|part| part.eq_ignore_ascii_case("stylesheet"))
-            })
-            && doc.attribute(i, "media").is_none_or(style::media_applies)
-            && let Some(href) = doc.attribute(i, "href")
-            && let Some(u) = base.join(href)
-            && (!base.https || u.https)
-            && !u.is_private_or_local_host()
-            && !urls
-                .iter()
-                .any(|old: &native::Url| old.document() == u.document())
-        {
-            urls.push(u);
-            if urls.len() == 6 {
-                break;
-            }
-        }
-    }
-    urls
-}
+use sheets::linked_styles;
 
 fn as_document(text: String, content_type: &str) -> String {
     if !content_type.starts_with("text/") || content_type.contains("html") {
@@ -299,32 +320,56 @@ fn read(url: &str, job: &Arc<AtomicU64>, n: u64, refresh: bool) -> Result<Conten
         return Err("Stopped");
     }
     let size = html.len();
-    let (doc, fetch_styles) = parse_page(&html, site.as_ref());
+    let (mut doc, fetch_styles) = parse_page(&html, site.as_ref());
     drop(html);
     if job.load(Ordering::Relaxed) != n {
         return Err("Stopped");
     }
-    let mut sheets = vec![];
-    if let Some(base) = site.filter(|_| fetch_styles) {
-        let urls = linked_styles(&doc, &base);
-        if !urls.is_empty() {
-            let result =
-                net::fetch_subresources(&urls, ResourceKind::Stylesheet, Some(&base), Some(job), n);
-            for resp in result.items {
-                if let Some(p) = resp.page.filter(|page| page.status == 200) {
-                    sheets.push(net::decode(&p.body, &p.content_type));
-                }
-            }
-        }
+    if fetch_styles {
+        mobile::choose_sources(&mut doc);
     }
+    let reader = Reader::extract(&doc, size);
+    if fetch_styles {
+        mobile::prepare(&mut doc);
+    }
+    let sheet = if let Some(base) = site.as_ref().filter(|_| fetch_styles) {
+        let urls = linked_styles(&doc, base);
+        sheets::assemble(&doc, &urls, |batch| {
+            net::fetch_subresources(batch, ResourceKind::Stylesheet, Some(base), Some(job), n)
+                .items
+                .into_iter()
+                .map(|resp| {
+                    resp.page
+                        .filter(|p| p.status == 200)
+                        .map(|p| net::decode(&p.body, &p.content_type))
+                })
+                .collect()
+        })
+    } else {
+        style::Sheet::from_document(&doc, &[])
+    };
     if job.load(Ordering::Relaxed) != n {
         return Err("Stopped");
     }
-    let computed = style::compute(&doc, &style::Sheet::from_document(&doc, &sheets));
+    let mut computed = if fetch_styles {
+        style::mobile_styles(&mut doc, &sheet, site.as_ref())
+    } else {
+        style::compute(&doc, &sheet)
+    };
+    drop(sheet);
+    let menus = if fetch_styles {
+        menus::discover(&mut doc, &mut computed, &location)
+    } else {
+        Vec::new()
+    };
+    if fetch_styles {
+        mobile::adjust(&doc, &mut computed);
+    }
     Ok(Content {
+        menus,
         location,
         use_ui_fonts: can_share_ui_fonts(&doc),
-        reader: Reader::extract(&doc, size),
+        reader,
         doc,
         computed,
     })
@@ -347,6 +392,18 @@ fn pictures(
     let jobs: Vec<_> = files
         .into_iter()
         .filter_map(|(path, width)| {
+            if path.starts_with("data:image/svg+xml") {
+                if let Some(decoded) = codecs::inline(&path, width)
+                    && decoded.byte_size() <= budget
+                {
+                    budget -= decoded.byte_size();
+                    out.insert(path, decoded);
+                }
+                return None;
+            }
+            if path.starts_with("data:") {
+                return None;
+            }
             let target = base.join(&path)?;
             if (base.https && !target.https) || target.is_private_or_local_host() {
                 return None;
@@ -362,7 +419,7 @@ fn pictures(
     for ((key, width, _), response) in jobs.into_iter().zip(result.items) {
         if seq == token.load(Ordering::Relaxed)
             && let Some(p) = response.page
-            && let Some(decoded) = image::decode(&p.body, width)
+            && let Some(decoded) = codecs::decode(&p.body, width)
             && decoded.byte_size() <= budget
         {
             budget -= decoded.byte_size();
@@ -415,6 +472,7 @@ impl Portable {
         view.restore_y = scroll;
         view.y = 0;
         view.layout = Layout::default();
+        view.menus.clear();
         view.reader = None;
         view.pictures = images::Window::default();
         view.matches.clear();
@@ -478,6 +536,7 @@ impl Portable {
             Delivery::Failure(e) => self.queue.push((id, Message::Error(e))),
             Delivery::Html(data) => {
                 let Content {
+                    menus,
                     location,
                     doc,
                     computed,
@@ -485,13 +544,14 @@ impl Portable {
                     reader,
                 } = *data;
                 view.reader = reader;
+                view.menus = menus;
                 let title = doc.title();
                 view.fonts = if use_ui_fonts {
                     Fonts::faceplate()
                 } else {
                     Fonts::regular_and_bold()
                 };
-                view.layout = layout::layout(&doc, &computed, &view.fonts, W);
+                view.layout = layout::layout_with_vectors(&doc, &computed, &view.fonts, W, true);
                 let saved = std::mem::take(&mut view.restore_y);
                 let y = if saved > 0 && view.url == location {
                     saved
@@ -514,6 +574,7 @@ impl Portable {
             }
             Delivery::Images(photos) => {
                 if view.pictures.insert(photos) {
+                    view.pictures.fit_images(&mut view.layout);
                     self.queue.push((id, Message::Damage));
                 }
             }
@@ -573,6 +634,17 @@ impl Engine for Portable {
     fn reader_available(&self, id: Id) -> bool {
         self.views.get(&id).is_some_and(|v| v.reader.is_some())
     }
+    fn reading_progress(&self, id: Id) -> f32 {
+        let Some(v) = self.views.get(&id) else {
+            return 0.0;
+        };
+        let travel = v.layout.height - v.height;
+        if travel <= 0 {
+            1.0
+        } else {
+            v.y as f32 / travel as f32
+        }
+    }
     fn jump(&mut self, id: Id, url: &str, saved: Option<i32>) -> Option<i32> {
         let view = self.views.get_mut(&id)?;
         let (base, fragment) = url.split_once('#').unwrap_or((url, ""));
@@ -610,6 +682,7 @@ impl Engine for Portable {
                 url: String::new(),
                 fonts: Fonts::faceplate(),
                 layout: Layout::default(),
+                menus: vec![],
                 reader: None,
                 pictures: images::Window::default(),
                 visible: true,
@@ -650,13 +723,16 @@ impl Engine for Portable {
                 let y = v.scroll(v.y.saturating_add(dy));
                 self.queue.push((id, Message::Scroll(y)));
             }
-            Request::Reader(to) => {
+            Request::Reader(to, settings) => {
                 if let Some(reader) = &mut v.reader {
-                    let y = reader.switch(&mut v.layout, &v.fonts, v.y, to);
+                    let y = reader.switch(&mut v.layout, v.y, to, settings);
                     v.input = None;
                     v.matches.clear();
                     v.selected = 0;
-                    self.queue.push((id, Message::Scroll(v.scroll(y))));
+                    let y = v.scroll(y);
+                    v.pictures.relayout(&v.layout.images, y, v.height);
+                    v.pictures.fit_images(&mut v.layout);
+                    self.queue.push((id, Message::Scroll(y)));
                     self.queue.push((id, Message::Damage));
                 }
             }
@@ -670,11 +746,7 @@ impl Engine for Portable {
                 self.queue.push((id, Message::Scroll(v.y)));
             }
             Request::InspectLink(x, y) => {
-                if let Some((_, href)) = v
-                    .layout
-                    .links
-                    .iter()
-                    .find(|(rect, _)| rect.contains(x, y + v.y))
+                if let Some((_, href)) = v.layout.hit_link(x, y + v.y)
                     && let Some(next) = resolve(&v.url, href)
                 {
                     self.queue.push((id, Message::LinkTarget(next)));
@@ -683,8 +755,9 @@ impl Engine for Portable {
             Request::Tap(x, y) => {
                 let y = y + v.y;
                 v.input = None;
-                if let Some((_, href)) = v.layout.links.iter().find(|(rect, _)| rect.contains(x, y))
-                {
+                if let Some(links) = v.layout.menu_at(x, y).and_then(|i| v.menus.get(i)) {
+                    self.queue.push((id, Message::SiteMenu(links.clone())));
+                } else if let Some((_, href)) = v.layout.hit_link(x, y) {
                     if let Some(next) = resolve(&v.url, href) {
                         self.queue.push((id, Message::Link(next)));
                     } else {
@@ -792,7 +865,7 @@ impl Engine for Portable {
         let focused = v.input.map(|i| (i, v.layout.forms[i].value.as_str()));
         layout::paint_page(
             c,
-            &v.fonts,
+            &v.display_fonts(),
             &v.layout,
             |key| {
                 v.pictures
@@ -901,7 +974,7 @@ mod tests {
     }
 
     #[test]
-    fn select_only_applicable_public_styles_and_stop_at_six() {
+    fn select_only_applicable_public_styles_past_the_old_cutoff() {
         let site = native::Url::parse("https://example.org/page").unwrap();
         let html = r#"<link rel="stylesheet" href="http://example.org/downgrade.css">
             <link rel="stylesheet" href="https://127.0.0.1/local.css">
@@ -915,9 +988,9 @@ mod tests {
         let (doc, fetch) = parse_page(html, Some(&site));
         assert!(fetch);
         let urls = linked_styles(&doc, &site);
-        assert_eq!(urls.len(), 6);
-        assert_eq!(urls[0].document(), "https://example.org/page.css");
-        assert_eq!(urls[5].document(), "https://example.org/5");
+        assert_eq!(urls.len(), 7);
+        assert_eq!(urls[0].1.document(), "https://example.org/page.css");
+        assert_eq!(urls[6].1.document(), "https://example.org/6");
     }
 
     #[test]

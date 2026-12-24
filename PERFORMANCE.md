@@ -1,5 +1,9 @@
 # VioletHue performance
 
+For the current mobile layout and navigation build, see the [ARM64 memory measurements](MEMORY.md). The launch and small-page measurements below describe an earlier build.
+
+## Earlier launch benchmark
+
 Tested on 24 December 2026 in the official VioletOS ARM64 emulator supplied with Violet Agent 1.4.12 on a Windows x86-64 host. The guest used its original OS image. The release executable was 3,944,838 bytes (3.76 MiB). Its SHA-256 was `b83edc5b40f324a05584e8a488143343534308a329a8aa91244a57d539ebf12d`.
 
 ## Installed app on a fresh boot

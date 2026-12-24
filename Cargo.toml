@@ -16,6 +16,10 @@ engine = { path = "engine" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 url = "2.5"
+base64 = "0.22"
+percent-encoding = "2.3"
+image-webp = "0.2"
+resvg = { version = "0.47", default-features = false }
 
 [target.aarch64-unknown-linux-musl.dependencies]
 libc = "0.2"
@@ -32,10 +36,22 @@ panic = "abort"
 [profile.release.package.engine]
 opt-level = 3
 
+[profile.release.package.taffy]
+opt-level = 3
+
+[profile.release.package.image-webp]
+opt-level = 3
+
+[profile.release.package.tiny-skia]
+opt-level = 3
+
 [profile.release.package.libweb_html_tokenizer]
 opt-level = 3
 
 [profile.release.package.violet]
+opt-level = 3
+
+[profile.release.package.violethue-host]
 opt-level = 3
 
 [profile.release.package.fontdue]

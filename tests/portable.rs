@@ -126,6 +126,118 @@ fn resume_preserves_reading_position_across_initial_resize() {
 }
 
 #[test]
+fn reader_links_open_the_expected_page_and_back_restores_reader() {
+    let mut app = start();
+    visit(&mut app, "violethue://coast");
+    settle(&mut app);
+    app.act(A::Reader);
+    app.update(app.now + 1);
+    let id = app.tabs.active().unwrap();
+    app.engine.send(id, Request::Scroll(0, 0, 0, 380));
+    app.update(app.now + 1);
+    let offset = app.tabs.current().unwrap().current().reader_scroll;
+    assert_eq!(offset, Some(380));
+    // Locate the first inline link by its violet underline, independent of
+    // font metrics. The page contains no controls in this region.
+    let mut ui = Renderer::default();
+    let mut c = Canvas::new(W as usize, H as usize);
+    ui.draw(&mut app, &mut c);
+    let accent = app.prefs.reading.theme.palette().accent;
+    let (x, y) = (140..1340)
+        .find_map(|y| {
+            (46..644)
+                .find(|&x| (0..24).all(|i| c.get(x + i, y) == accent))
+                .map(|x| (x + 12, y - 10))
+        })
+        .expect("inline link");
+    app.engine
+        .send(id, Request::Tap(x, y - violethue::browser::TOP));
+    settle(&mut app);
+    assert_eq!(app.tabs.current().unwrap().url(), "violethue://guide");
+    app.act(A::Back);
+    settle(&mut app);
+    app.update(app.now + 1);
+    let tab = app.tabs.current().unwrap();
+    assert_eq!(tab.url(), "violethue://coast");
+    assert_eq!(tab.current().reader_scroll, offset);
+}
+
+#[test]
+fn reader_presets_reflow_locally_and_restore_the_exact_web_page() {
+    use violethue::reading::{Reading, Size, Spacing, Theme, Typeface};
+    let mut app = start();
+    visit(&mut app, "violethue://coast");
+    settle(&mut app);
+    let id = app.tabs.active().unwrap();
+    let mut renderer = Renderer::default();
+    let mut c = Canvas::new(W as usize, H as usize);
+    renderer.draw(&mut app, &mut c);
+    let original = c.px.to_vec();
+    app.act(A::Reader);
+    app.update(app.now + 1);
+    renderer.draw(&mut app, &mut c);
+    let serif = c.px.to_vec();
+    assert_eq!(app.hits.at(166, 1512), A::Appearance);
+    // In-place recoloring must match a freshly opened Reader pixel for pixel.
+    app.act(A::Appearance);
+    app.act(A::SetReading(Reading {
+        theme: Theme::Ink,
+        ..Reading::default()
+    }));
+    app.act(A::Dismiss);
+    app.update(app.now + 1);
+    renderer.draw(&mut app, &mut c);
+    let ink = c.px.to_vec();
+    for _ in 0..2 {
+        app.act(A::Reader);
+        app.update(app.now + 1);
+    }
+    renderer.draw(&mut app, &mut c);
+    assert!(c.px[..] == ink);
+    app.act(A::Appearance);
+    app.update(app.now + 350);
+    renderer.draw(&mut app, &mut c);
+    assert_eq!(
+        app.hits.at(603, 1045),
+        A::SetReading(Reading {
+            theme: Theme::Ink,
+            ..Reading::default()
+        })
+    );
+    for face in [Typeface::Go, Typeface::Inter] {
+        app.act(A::SetReading(Reading {
+            face,
+            ..Reading::default()
+        }));
+        app.update(app.now + 1);
+        renderer.draw(&mut app, &mut c);
+        assert_ne!(&c.px[..720 * 750], &serif[..720 * 750]);
+    }
+    let choice = Reading {
+        face: Typeface::Serif,
+        theme: Theme::Ink,
+        size: Size::Large,
+        spacing: Spacing::Airy,
+    };
+    app.act(A::SetReading(choice));
+    app.update(app.now + 1);
+    renderer.draw(&mut app, &mut c);
+    assert_eq!(c.get(30, 96), 0xff1a1921);
+    assert_eq!(Profile::parse(&app.prefs.encode()).reading, choice);
+    assert!(app.save && !app.engine.has_work());
+    assert_eq!(app.tabs.active(), Some(id));
+    app.act(A::SetReading(Reading::default()));
+    app.act(A::Dismiss);
+    app.update(app.now + 1);
+    renderer.draw(&mut app, &mut c);
+    assert!(c.px[..] == serif);
+    app.act(A::Reader);
+    app.update(app.now + 1);
+    renderer.draw(&mut app, &mut c);
+    assert!(c.px[..] == original);
+}
+
+#[test]
 fn reader_keeps_both_offsets_across_navigation_and_sleep() {
     use violethue::browser::TAB_SLEEP_MS;
     let mut app = start();

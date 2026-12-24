@@ -15,27 +15,95 @@ pub fn register_names() {
 #[rustfmt::skip]
 #[path = "../build/sdk/apps/open/ladybird/src/ak_runtime.rs"]
 pub mod ak_runtime;
-#[rustfmt::skip]
-#[path = "../build/sdk/apps/open/ladybird/src/dom.rs"]
-pub mod dom;
+pub mod dom {
+    include!(concat!(env!("OUT_DIR"), "/dom.rs"));
+
+    // Only used after selector matching. The SDK still owns construction,
+    // index validity, node limits and every source node.
+    impl Document {
+        pub(crate) fn decorate(&mut self, parent: usize, kind: Kind, before: bool) -> usize {
+            let id = self.create(kind);
+            self.nodes[id - 1].parent = parent;
+            let children = &mut self.nodes[parent - 1].children;
+            if before {
+                children.insert(0, id);
+            } else {
+                children.push(id);
+            }
+            id
+        }
+    }
+    #[test]
+    fn sdk_dom_unchanged() {
+        let stock = include_str!("../build/sdk/apps/open/ladybird/src/dom.rs");
+        assert_eq!(
+            include_str!(concat!(env!("OUT_DIR"), "/dom.rs")),
+            stock
+                .lines()
+                .skip_while(|l| l.starts_with("//!"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+}
 #[rustfmt::skip]
 #[path = "../build/sdk/apps/open/ladybird/src/hydrate.rs"]
 pub mod hydrate;
 #[rustfmt::skip]
 #[path = "../build/sdk/apps/open/ladybird/src/image.rs"]
 pub mod image;
-#[rustfmt::skip]
-#[path = "../build/sdk/apps/open/ladybird/src/layout.rs"]
-pub mod layout;
+mod mobile;
+mod tracks;
+pub mod layout {
+    include!(concat!(env!("OUT_DIR"), "/layout.rs"));
+    include!("placement.rs");
+}
 #[rustfmt::skip]
 #[path = "../build/sdk/apps/open/ladybird/src/net.rs"]
 pub mod net;
-#[rustfmt::skip]
-#[path = "../build/sdk/apps/open/ladybird/src/reader.rs"]
-pub mod reader;
-#[rustfmt::skip]
-#[path = "../build/sdk/apps/open/ladybird/src/style.rs"]
-pub mod style;
+pub mod reader {
+    include!(concat!(env!("OUT_DIR"), "/reader.rs"));
+
+    pub struct Selection {
+        pub root: usize,
+        pub skip: Vec<bool>,
+        pub title: String,
+        pub byline: Option<String>,
+    }
+
+    pub fn select(doc: &Document) -> Selection {
+        let (root, skip) = find_content_root(doc);
+        Selection {
+            root,
+            skip,
+            title: extract_title(doc, root),
+            byline: extract_byline(doc),
+        }
+    }
+
+    pub fn clutter(doc: &Document, node: usize) -> bool {
+        is_clutter_node(doc, node)
+    }
+
+    #[test]
+    fn reader_body_matches_stock() {
+        let stock = include_str!("../build/sdk/apps/open/ladybird/src/reader.rs");
+        assert_eq!(
+            include_str!(concat!(env!("OUT_DIR"), "/reader.rs")),
+            stock
+                .lines()
+                .skip_while(|line| line.starts_with("//!"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        );
+    }
+}
+pub mod style {
+    include!(concat!(env!("OUT_DIR"), "/style.rs"));
+    include!("responsive.rs");
+    include!("cascade.rs");
+    include!("generated.rs");
+}
 #[rustfmt::skip]
 #[path = "../build/sdk/apps/open/ladybird/src/url.rs"]
 pub mod url;

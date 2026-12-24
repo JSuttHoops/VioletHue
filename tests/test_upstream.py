@@ -43,16 +43,21 @@ class Upstream(unittest.TestCase):
         modules = re.findall(r'#\[path = "([^"]+)"\]\s+pub mod (\w+);', source)
         expected = {
             "ak_runtime",
-            "dom",
             "image",
             "hydrate",
-            "layout",
             "net",
-            "reader",
-            "style",
             "url",
         }
         self.assertEqual({name for _, name in modules}, expected)
+        # Reader shares a scope with our DOM selection adapter. The engine
+        # test reader_body_matches_stock compares every line of code.
+        self.assertIn('include!(concat!(env!("OUT_DIR"), "/reader.rs"))', source)
+        build = (engine / "build.rs").read_text(encoding="utf-8")
+        for name in ["dom", "style", "layout"]:
+            self.assertIn(f'adapted("{name}")', build)
+            self.assertIn(f'include!(concat!(env!("OUT_DIR"), "/{name}.rs"))', source)
+        self.assertIn("../build/sdk/apps/open/ladybird/src/{name}.rs", build)
+        self.assertIn('"../build/sdk/apps/open/ladybird/src/reader.rs"', build)
         for path, name in modules:
             stock = prepare.SDK / "apps" / "open" / "ladybird" / "src" / f"{name}.rs"
             self.assertTrue(stock.samefile(engine / path))

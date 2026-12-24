@@ -11,6 +11,7 @@ use std::env;
 use std::fmt::Write;
 use std::fs;
 use std::path::PathBuf;
+mod adapt;
 
 fn names(source: &str, macro_name: &str) -> Vec<(String, String)> {
     let needle = format!("{macro_name}(");
@@ -27,9 +28,142 @@ fn names(source: &str, macro_name: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+// Add narrow extension points to the pinned modules in OUT_DIR only.
+// Stop on upstream drift instead of silently applying a partial adapter.
+fn hook(source: &mut String, before: &str, after: &str) {
+    assert_eq!(
+        source.matches(before).count(),
+        1,
+        "review SDK hook: {before}"
+    );
+    *source = source.replacen(before, after, 1);
+}
+
+fn adapted(name: &str) -> String {
+    let path = format!("../build/sdk/apps/open/ladybird/src/{name}.rs");
+    println!("cargo:rerun-if-changed={path}");
+    fs::read_to_string(path)
+        .unwrap()
+        .lines()
+        .skip_while(|line| line.starts_with("//!"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+    fs::write(out_dir.join("dom.rs"), adapted("dom")).unwrap();
+    let mut css = adapted("style");
+    hook(
+        &mut css,
+        "VIEWPORT_CSS_HEIGHT: f32 = 738.0",
+        "VIEWPORT_CSS_HEIGHT: f32 = 684.0",
+    );
+    hook(
+        &mut css,
+        "fn media_branch_applies(",
+        "fn stock_media_branch(",
+    );
+    hook(&mut css, "fn length(v:", "fn stock_length(v:");
+    hook(
+        &mut css,
+        "if s.out_of_flow && (s.visibility_hidden || s.offscreen) {",
+        "if s.out_of_flow && s.offscreen {",
+    );
+    hook(
+        &mut css,
+        "if let Some(px) = length(first, em, VIEWPORT_CSS_WIDTH * SCALE)\n                && px <= -500.0 * SCALE\n            {\n                s.offscreen = true;",
+        "if let Some(px) = length(value, em, VIEWPORT_CSS_WIDTH * SCALE) {
+                if px <= -0.5 * VIEWPORT_CSS_WIDTH * SCALE {
+                    s.offscreen = true;
+                }",
+    );
+    hook(
+        &mut css,
+        "s.font_size = s.font_size.max(10.0 * SCALE);",
+        "s.font_size = s.font_size.clamp(10.0 * SCALE, 48.0 * SCALE);",
+    );
+    hook(
+        &mut css,
+        "pub visibility_hidden: bool,",
+        "pub visibility_hidden: bool, pub content_hidden: bool,",
+    );
+    hook(
+        &mut css,
+        "visibility_hidden: false,",
+        "visibility_hidden: false, content_hidden: false,",
+    );
+    hook(
+        &mut css,
+        "visibility_hidden: self.visibility_hidden,",
+        "visibility_hidden: self.visibility_hidden, content_hidden: false,",
+    );
+    hook(
+        &mut css,
+        r#""visibility" => {"#,
+        r#""content-visibility" => s.content_hidden = first.eq_ignore_ascii_case("hidden"),
+        "visibility" => {"#,
+    );
+    hook(
+        &mut css,
+        "if s.opacity <= 0.01 {\n                    s.visually_hidden = true;\n                }",
+        "",
+    );
+    hook(
+        &mut css,
+        "if s.visually_hidden {",
+        "if s.visually_hidden || s.content_hidden || s.opacity == 0.0 {",
+    );
+    adapt::styles(&mut css);
+    fs::write(out_dir.join("style.rs"), css).unwrap();
+
+    let mut layout = adapted("layout");
+    // Keep the alt-only path for stock callers without a vector decoder.
+    hook(
+        &mut layout,
+        "struct Builder<'a> {",
+        "struct Builder<'a> { vectors: bool,",
+    );
+    hook(
+        &mut layout,
+        "let mut b = Builder {",
+        "let mut b = Builder { vectors,",
+    );
+    hook(&mut layout, "let has_block = compute_has_block(d, styles);", "
+        layout_with_vectors(d, styles, fonts, width, false)
+    }
+    pub fn layout_with_vectors(d: &Document, styles: &[Style], fonts: &Fonts, width: i32, vectors: bool) -> Layout {
+        let has_block = compute_has_block(d, styles);");
+    let begin = layout.find("    fn image_size(").unwrap();
+    let end = layout.find("    fn emit_image_slot(").unwrap();
+    layout.replace_range(
+        begin..end,
+        "    fn image_size(&self, node: usize, max_w: i32) -> Option<(i32,i32)> {
+        let s=&self.styles[node];
+        let (w,h)=crate::mobile::image_size(self.d, node, s, max_w, self.vectors)?;
+        if s.extra.as_ref().is_some_and(|e|e.cover) && matches!(s.height,Dim::Percent(_))
+            && let Some(parent)=self.container && parent.height()>0
+            && let Some(height)=s.height.resolve(parent.height() as f32) {
+            return Some((w,height.clamp(1.,1368.) as i32));
+        }
+        Some((w,h))
+    }\n",
+    );
+    adapt::layout(&mut layout);
+    fs::write(out_dir.join("layout.rs"), layout).unwrap();
+    // The pinned Reader exports flattened text only. Include it in the
+    // selection adapter's scope so its article and clutter heuristics remain
+    // the single source of truth. include! cannot accept inner doc comments.
+    let reader = manifest.join("../build/sdk/apps/open/ladybird/src/reader.rs");
+    println!("cargo:rerun-if-changed={}", reader.display());
+    let source = fs::read_to_string(reader).unwrap();
+    let body = source
+        .lines()
+        .skip_while(|line| line.starts_with("//!"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    fs::write(out_dir.join("reader.rs"), body).unwrap();
     let web = manifest.join("../build/sdk/build/ladybird/Libraries/LibWeb");
     let pointer = env::var("CARGO_CFG_TARGET_POINTER_WIDTH")
         .unwrap()
@@ -82,4 +216,5 @@ fn main() {
         commit.trim().get(..12).unwrap_or("unknown")
     );
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=adapt.rs");
 }

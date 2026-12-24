@@ -1,5 +1,5 @@
-//! Local measurements for the development emulator. Each phase is sampled
-//! once per launch. Never log an address, title, draft or the raw OS report.
+//! Local measurements for the development emulator. Never log an address,
+//! title, draft or raw OS report. No additional timers or worker threads.
 use engine::violet;
 use violethue::{
     browser::{Browser, Panel},
@@ -9,6 +9,19 @@ use violethue::{
 
 pub struct Samples {
     seen: u16,
+    last: Option<(u64, usize, bool)>,
+    next: u64,
+    largest: u32,
+    count: u16,
+    sequence: u16,
+}
+
+fn usage(report: &str) -> Option<(u32, u32)> {
+    let entry = report
+        .split_ascii_whitespace()
+        .find_map(|s| s.strip_prefix("violethue="))?;
+    let (main, surface) = entry.split_once('(')?.0.split_once('+')?;
+    Some((main.parse().ok()?, surface.parse().ok()?))
 }
 
 impl Samples {
@@ -16,11 +29,73 @@ impl Samples {
         // Leave this out of the phone's render loop. This is the SDK's
         // device label, independent of host OS or emulator profile name.
         Self {
+            last: None,
+            next: 0,
+            largest: 0,
+            count: 0,
+            sequence: 0,
             seen: if violet::sys("device") == "QEMU" {
                 0
             } else {
                 u16::MAX
             },
+        }
+    }
+
+    // Sample on existing event-loop wakes while loading, then once when
+    // all visible image jobs finish. A transient peak can fall between reads.
+    pub fn observe<E: Engine>(&mut self, app: &Browser<E>) {
+        if self.seen == u16::MAX || !app.focused || app.panel != Panel::Page || self.sequence >= 96
+        {
+            return;
+        }
+        let Some(tab) = app.tabs.current() else {
+            return;
+        };
+        if !matches!(tab.status, Status::Loading(_) | Status::Ready) {
+            return;
+        }
+        let reader = tab.current().reader_scroll.is_some();
+        let key = (tab.id, app.live_count(), reader);
+        let busy = tab.loading() || app.engine.has_work();
+        if busy {
+            self.last = None;
+            if self.count >= 128 || app.now < self.next {
+                return;
+            }
+            self.next = app.now + 80;
+        } else if self.last == Some(key) {
+            return;
+        }
+        let report = violet::sys("memory");
+        let Some((main, surface)) = usage(&report) else {
+            return;
+        };
+        self.count += 1;
+        self.largest = self.largest.max(main + surface);
+        if !busy {
+            self.sequence += 1;
+            let pool = report
+                .split_ascii_whitespace()
+                .find_map(|s| s.strip_prefix("apps_pool="))
+                .and_then(|s| s.parse::<u32>().ok())
+                .unwrap_or(0);
+            violet::log(&format!(
+                "VioletHue memory seq={} tabs={} live={} reader={} main={} surface={} max={} samples={} pool={}",
+                self.sequence,
+                app.tabs.all.len(),
+                key.1,
+                u8::from(reader),
+                main,
+                surface,
+                self.largest,
+                self.count,
+                pool
+            ));
+            self.last = Some(key);
+            self.largest = 0;
+            self.count = 0;
+            self.next = 0;
         }
     }
 
@@ -56,15 +131,8 @@ impl Samples {
                 .split_ascii_whitespace()
                 .find_map(|s| s.strip_prefix(key))
         };
-        let Some((pages, surface)) = value("violethue=")
-            .and_then(|s| s.split_once('('))
-            .and_then(|(s, _)| s.split_once('+'))
-        else {
-            return;
-        };
-        if let (Ok(pages), Ok(surface), Some(free)) = (
-            pages.parse::<u32>(),
-            surface.parse::<u32>(),
+        if let (Some((pages, surface)), Some(free)) = (
+            usage(&report),
             value("free=").and_then(|s| s.parse::<u32>().ok()),
         ) {
             violet::log(&format!(

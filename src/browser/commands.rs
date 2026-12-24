@@ -17,6 +17,7 @@ impl<E: Engine> Browser<E> {
                 self.return_to
             }
             Panel::Providers => self.choose_from,
+            Panel::Instance => Panel::Providers,
             Panel::Clear => Panel::Settings,
             Panel::Pin | Panel::Info => {
                 self.recent_pin = None;
@@ -46,7 +47,19 @@ impl<E: Engine> Browser<E> {
         match a {
             Idle | Page => {}
             Home => self.home = true,
+            InstallFlower if self.panel == Panel::Settings => self.install_flower = true,
             Dismiss => self.dismiss(),
+            SiteLink(i) if self.panel == Panel::Navigation => {
+                if let Some((_, url)) = self
+                    .site_links
+                    .as_deref()
+                    .and_then(|links| links.get(i))
+                    .cloned()
+                {
+                    self.open(&url, false);
+                }
+            }
+            Back if self.panel == Panel::Navigation => self.change(Panel::Page),
             Back => self.traverse(-1),
             Forward => self.traverse(1),
             Reload => {
@@ -76,7 +89,7 @@ impl<E: Engine> Browser<E> {
                 self.editor.cursor = self.editor.value.len();
             }
             Caret(byte) => {
-                if matches!(self.panel, Panel::Search | Panel::Find)
+                if matches!(self.panel, Panel::Search | Panel::Find | Panel::Instance)
                     && self.editor.value.is_char_boundary(byte)
                 {
                     self.editor.selected = false;
@@ -177,7 +190,23 @@ impl<E: Engine> Browser<E> {
                 self.choose_from = self.panel;
                 self.change(Panel::Providers);
             }
-            Provider(p) => {
+            Provider(crate::address::Provider::SearXNG) if self.panel == Panel::Providers => {
+                let field = Editor::new(self.prefs.searx_endpoint.as_deref().unwrap_or_default());
+                self.saved_editor = Some(std::mem::replace(&mut self.editor, field));
+                self.change(Panel::Instance);
+            }
+            InstanceDirectory if self.panel == Panel::Providers => {
+                self.open("https://searx.space/", true);
+            }
+            ForgetInstance if self.panel == Panel::Instance => {
+                self.prefs.searx_endpoint = None;
+                if self.prefs.provider == Some(crate::address::Provider::SearXNG) {
+                    self.prefs.provider = Some(crate::address::Provider::DuckDuckGo);
+                }
+                self.changed_prefs();
+                self.change(Panel::Providers);
+            }
+            Provider(p) if self.panel == Panel::Providers => {
                 self.prefs.provider = Some(p);
                 self.changed_prefs();
                 self.change(self.choose_from);
@@ -219,7 +248,30 @@ impl<E: Engine> Browser<E> {
                     let into = tab.current().reader_scroll.is_none().then_some(0);
                     tab.set_reader(into);
                     self.change(Panel::Page);
-                    self.send(Request::Reader(into));
+                    self.send(Request::Reader(into, self.prefs.reading));
+                }
+            }
+            Appearance
+                if self.tabs.current().is_some_and(|t| {
+                    t.status == Status::Ready && t.current().reader_scroll.is_some()
+                }) =>
+            {
+                self.change(Panel::Appearance);
+            }
+            SetReading(next) if self.panel == Panel::Appearance && next != self.prefs.reading => {
+                self.prefs.reading = next;
+                self.changed_prefs();
+                self.invalidate_previews = true;
+                // Apply to the live Readers only. A sleeping tab picks up the
+                // preference through Message::Ready the next time it opens.
+                for &id in &self.live {
+                    if let Some(t) = self.tabs.by_id_mut(id)
+                        && t.status == Status::Ready
+                        && let Some(y) = t.current().reader_scroll
+                    {
+                        t.find = None;
+                        self.engine.send(id, Request::Reader(Some(y), next));
+                    }
                 }
             }
             Guide => self.open(address::GUIDE, true),

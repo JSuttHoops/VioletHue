@@ -1,0 +1,34 @@
+{
+  "header": {
+    "bullets": 0, "images": 1, "max_gap": 132,
+    "visible": ["ESTUARY", "Field", "Notes", "By", "Mae", "October", "bay."],
+    "absent": ["Tides", "Wind"],
+    "bounds": {"ESTUARY": [200,0,520,114]},
+    "rows": [["Field","Notes"], ["By","Mae"], ["Mae","October"]]
+  },
+  "article": {
+    "bullets": 3, "images": 0, "max_gap": 120,
+    "visible": ["FIELD", "Latest", "Sandstone", "Sea", "lighthouse."],
+    "absent": ["Menu", "Promotion", "Removed"]
+  },
+  "illustration": {
+    "bullets": 0, "images": 1, "max_gap": 100,
+    "visible": ["violet", "Continue"]
+  },
+  "media": {
+    "bullets": 1, "images": 1, "max_gap": 460,
+    "visible": ["Water","Sky","Twilight","More"],
+    "bounds": {"Twilight": [0,400,720,560]},
+    "rows": [["Water","Sky"]]
+  },
+  "position": {
+    "bullets": 0, "images": 0, "max_gap": 840,
+    "visible": ["Signal", "Issue", "Watch", "Back"],
+    "bounds": {"Back": [0,1200,720,1368], "Issue": [420,60,720,235]}
+  },
+  "tracks": {
+    "bullets": 0, "images": 0, "max_gap": 150,
+    "visible": ["01","02","03","04","From"],
+    "rows": [["01","02"],["03","04"]]
+  }
+}

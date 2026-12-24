@@ -82,32 +82,75 @@ impl Ui<'_> {
     }
     pub(super) fn search<E: Engine>(&mut self, a: &Browser<E>) {
         let find = a.panel == Panel::Find;
+        let instance = a.panel == Panel::Instance;
+        let search = a.panel == Panel::Search;
         let input = &a.editor;
-        let matches = if find {
+        let matches = if !search {
             vec![]
         } else {
             a.tabs.suggestions(input.query(), &a.prefs.pins)
         };
-        let intent = address::classify(&input.value);
-        let action = !find && !input.query().is_empty();
+        let intent = if search {
+            address::classify(&input.value)
+        } else {
+            Intent::Empty
+        };
+        let action = search && !input.query().is_empty();
         let rows = matches.len() as i32 + i32::from(action);
-        let extra = !find && rows == 0 && a.tabs.all.is_empty();
+        let extra = search && rows == 0 && a.tabs.all.is_empty();
         let row_h = if self.large { 104 } else { 94 };
         let dy = ((1. - a.sheet.value(a.now)) * 156.) as i32;
-        let top = KEYS_Y + dy - 148 - (rows + i32::from(extra)) * row_h;
+        let top = KEYS_Y + dy
+            - if instance {
+                505
+            } else {
+                148 + (rows + i32::from(extra)) * row_h
+            };
         self.surface(top, a.prefs.solid_sheets);
-        let y = top + 77;
+        if instance {
+            self.left(
+                "SearXNG instance",
+                44,
+                top + 82,
+                578,
+                medium(self.size(39), INK),
+            );
+            self.left(
+                "Choose a server you trust. Its operator",
+                44,
+                top + 156,
+                641,
+                regular(self.size(26), MUTED),
+            );
+            self.left(
+                "can see the searches you send.",
+                44,
+                top + 197,
+                641,
+                regular(self.size(26), MUTED),
+            );
+        }
+        let y = top + if instance { 290 } else { 77 };
         let right = if find { 406 } else { W - 111 };
         let field = R(24, y - 46, right, y + 46);
         self.c.round_rect(field, 46., 0xffe7e6ef);
         self.icon(
-            if find { Icon::Find } else { Icon::Search },
+            if find {
+                Icon::Find
+            } else if instance {
+                Icon::Link
+            } else {
+                Icon::Search
+            },
             72,
             y,
             39,
-            MUTED,
+            if search { PRIMARY } else { MUTED },
         );
         self.hit(field, Action::SelectAddress);
+        if search {
+            self.hit(R(24, y - 46, 102, y + 46), Action::Providers);
+        }
         let clear = !input.value.is_empty();
         let paste = a.clipboard.is_some() && !find && !clear;
         let end = field.x1
@@ -118,7 +161,7 @@ impl Ui<'_> {
             } else {
                 21
             };
-        let size = self.size(31);
+        let size = self.size(if instance { 26 } else { 31 });
         let f = self.f.regular(size as f32);
         let left = 110;
         self.c.set_clip(R(left - 3, y - 36, end, y + 36));
@@ -126,6 +169,8 @@ impl Ui<'_> {
             self.left(
                 if find {
                     "Find on page"
+                } else if instance {
+                    "https://example.org"
                 } else {
                     "Search or enter address"
                 },
@@ -206,7 +251,38 @@ impl Ui<'_> {
                 Action::Key(Key::Paste),
             );
         }
-        if find {
+        if instance {
+            self.button(Icon::Close, 659, y, 35, INK, Action::Dismiss);
+            if a.prefs.searx_endpoint.is_some() {
+                self.pill(
+                    R(28, top + 376, 344, top + 464),
+                    "Forget instance",
+                    FIELD,
+                    RED,
+                    Action::ForgetInstance,
+                );
+            }
+            if clear && a.clipboard.is_some() {
+                self.pill(
+                    R(360, top + 376, 690, top + 464),
+                    "Paste link",
+                    LILAC,
+                    PURPLE,
+                    Action::Key(Key::Paste),
+                );
+            } else if a.prefs.searx_endpoint.is_none() {
+                self.left(
+                    "Type or paste an HTTPS link",
+                    48,
+                    top + 420,
+                    620,
+                    regular(self.size(24), MUTED),
+                );
+            }
+            let valid = address::searx_endpoint(&input.value).is_some();
+            self.keys(a, dy, valid);
+            return;
+        } else if find {
             if let Some((n, total)) = a.tabs.current().and_then(|t| t.find) {
                 self.mid(&format!("{n}/{total}"), 461, y, 105, medium(22, MUTED));
             }
@@ -225,7 +301,7 @@ impl Ui<'_> {
                     a.prefs
                         .provider
                         .map_or("Choose search provider".into(), |p| {
-                            format!("Search with {}", p.name())
+                            format!("{}  ›", p.name())
                         }),
                 ),
                 Intent::Open(url) => (address::host(url), "Open".into()),
@@ -242,7 +318,8 @@ impl Ui<'_> {
                 39,
                 PRIMARY,
             );
-            let w = if sub.len() > 12 { 226 } else { 378 };
+            let text_w = self.f.medium(24.).width(&sub).min(320);
+            let w = W - 112 - text_w - 80;
             self.left(
                 &label,
                 112,
@@ -253,12 +330,17 @@ impl Ui<'_> {
                     if intent == Intent::Invalid { RED } else { INK },
                 ),
             );
-            let text_w = self.f.medium(24.).width(&sub).min(320);
             self.left(&sub, W - 44 - text_w, cy, text_w + 3, medium(24, PURPLE));
             self.hit(
                 R(18, cy - row_h / 2, W - 18, cy + row_h / 2),
                 Action::Key(Key::Enter),
             );
+            if matches!(intent, Intent::Search(_)) {
+                self.hit(
+                    R(W - 64 - text_w, cy - row_h / 2, W - 18, cy + row_h / 2),
+                    Action::Providers,
+                );
+            }
             cy += row_h;
         }
         for m in matches {
@@ -404,6 +486,8 @@ impl Ui<'_> {
             }
         } else if a.panel == Panel::Find {
             "next"
+        } else if a.panel == Panel::Instance {
+            "save"
         } else {
             "return"
         };
