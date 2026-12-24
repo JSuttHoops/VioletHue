@@ -34,6 +34,20 @@ impl Default for Background {
 }
 
 impl Background {
+    // Restore only the cells behind the opening dots. Do not save a second
+    // backing image or repaint the entire keyboard between animation frames.
+    pub(super) fn restore_light(&self, canvas: &mut Canvas, area: super::Rect) {
+        for y in (area.y0 as usize..area.y1 as usize).step_by(STEP) {
+            for x in (area.x0 as usize..area.x1 as usize).step_by(STEP) {
+                let color = mix(self.0[y / STEP * COLS + x / STEP], PAPER, 0.54);
+                canvas.fill(
+                    super::Rect::new(x as i32, y as i32, (x + STEP) as i32, (y + STEP) as i32),
+                    color,
+                );
+            }
+        }
+    }
+
     pub fn paint(&self, canvas: &mut Canvas, top: usize, light: bool) {
         // Expand one scanline at a time. Apply the home tint to the small
         // source grid, avoiding a second alpha pass across the whole screen.

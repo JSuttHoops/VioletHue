@@ -25,12 +25,14 @@ pub const CARD_STEP: i32 = 422;
 pub const LONG_LOAD_MS: u64 = 8_000;
 pub const TAB_SLEEP_MS: u64 = 30_000;
 const BLINK_MS: u64 = 540;
+pub(crate) const BLOOM_MS: u64 = 900;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Repaint {
     #[default]
     Full,
     Toolbar,
+    Bloom,
     Caret,
 }
 
@@ -185,7 +187,7 @@ pub struct Browser<E: Engine> {
     pub invalidate_previews: bool,
     pub held: Option<Action>,
     pub cursor_blink: u64,
-    pub birth: u64,
+    pub(crate) opening: bool,
     pub last_scroll: u64,
     return_to: Panel,
     choose_from: Panel,
@@ -219,7 +221,8 @@ impl<E: Engine> Browser<E> {
             repaint: Repaint::Full,
             save: false,
             toast: None,
-            sheet: Glide::between(0., 1., 0, 200, reduced),
+            // Leave the keyboard ready and stationary as the flower assembles.
+            sheet: Glide::fixed(1.),
             slide: Glide::default(),
             deck: 0,
             list_y: 0,
@@ -235,7 +238,7 @@ impl<E: Engine> Browser<E> {
             invalidate_previews: true,
             held: None,
             cursor_blink: 0,
-            birth: 0,
+            opening: !reduced,
             last_scroll: 0,
             return_to: Panel::Page,
             choose_from: Panel::Page,
@@ -263,6 +266,7 @@ impl<E: Engine> Browser<E> {
         self.dirty = true;
     }
     fn change(&mut self, next: Panel) {
+        self.opening = false;
         if next != Panel::Navigation {
             self.site_links = None;
         }
@@ -555,6 +559,22 @@ impl<E: Engine> Browser<E> {
             }
             self.dirty = true;
         }
+        // Stop on the first interaction and never restart on focus or a new tab.
+        // A simultaneous caret blink or real input still gets a complete frame.
+        if self.opening {
+            self.opening = now < BLOOM_MS
+                && self.panel == Panel::Search
+                && self.tabs.current().is_none()
+                && self.editor.value.is_empty()
+                && self.press.is_none()
+                && !self.prefs.reduced_motion;
+            self.repaint = if self.dirty || self.invalidate_previews || self.toast.is_some() {
+                Repaint::Full
+            } else {
+                Repaint::Bloom
+            };
+            self.dirty = true;
+        }
         if self.velocity.abs() > 0.04 && self.panel == Panel::Page {
             let delta = (self.velocity * dt).round() as i32;
             self.send(Request::Scroll(W / 2, PAGE_H / 2, 0, delta));
@@ -600,6 +620,8 @@ impl<E: Engine> Browser<E> {
         let delay =
             if self.sheet.moving(self.now) || self.slide.moving(self.now) || self.velocity != 0. {
                 16
+            } else if self.opening {
+                24
             } else if self.press.is_some() || self.busy() {
                 32
             } else if self.engine.has_work() {

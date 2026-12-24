@@ -372,6 +372,68 @@ fn instance_paste_save_restore_and_forget() {
 }
 
 #[test]
+fn opening_dots_settle_and_partial_frames_match_full_redraws() {
+    let mut app = blank();
+    let mut renderer = Renderer::default();
+    let mut screen = Canvas::new(720, 1600);
+    app.update(0);
+    renderer.draw(&mut app, &mut screen);
+    let mut previous = screen.px.to_vec();
+    for now in [220, 300, 450, 550, 680, 790, 920] {
+        app.update(now);
+        assert!(app.dirty);
+        let damage = renderer.draw(&mut app, &mut screen);
+        if now != 220 && now != 550 {
+            assert!(damage.width() <= 180 && damage.height() <= 180);
+        }
+        assert!(screen.px[..] != previous[..], "frozen at {now} ms");
+        previous.copy_from_slice(&screen.px);
+        let mut reference = Canvas::new(720, 1600);
+        Renderer::default().draw(&mut app, &mut reference);
+        assert!(
+            screen.px[..] == reference.px[..],
+            "stale pixels at {now} ms"
+        );
+    }
+    assert_eq!(screen.get(360, 337), 0xff302643);
+    assert_eq!(screen.get(360, 382), 0xff6431d3);
+    assert_eq!(app.delay(), 160); // Next caret blink, no flower timer.
+    app.update(1000);
+    assert!(!app.dirty);
+}
+
+#[test]
+fn startup_accepts_input_immediately_and_respects_reduced_motion() {
+    let mut app = blank();
+    let mut renderer = Renderer::default();
+    let mut screen = Canvas::new(720, 1600);
+    app.update(0);
+    renderer.draw(&mut app, &mut screen);
+    app.key(Key::Char('v'));
+    app.update(40);
+    renderer.draw(&mut app, &mut screen);
+    assert_eq!(app.editor.value, "v");
+    assert_eq!(screen.get(360, 337), 0xff302643);
+    app.key(Key::Delete);
+    app.update(300);
+    renderer.draw(&mut app, &mut screen);
+    assert_eq!(screen.get(360, 337), 0xff302643);
+    assert!(app.delay() > 100);
+
+    let prefs = Profile {
+        reduced_motion: true,
+        ..Profile::default()
+    };
+    let mut reduced = App::new(Spy::default(), prefs);
+    reduced.update(0);
+    renderer.draw(&mut reduced, &mut screen);
+    assert_eq!(screen.get(360, 337), 0xff302643);
+    assert_eq!(screen.get(360, 382), 0xff6431d3);
+    reduced.update(100);
+    assert!(!reduced.dirty);
+}
+
+#[test]
 fn flower_icon_requires_an_explicit_settings_action() {
     let mut a = blank();
     a.act(A::InstallFlower);
@@ -1174,12 +1236,12 @@ fn caret_blinks_update_only_the_insertion_point_and_match_full_frames() {
         }
         let mut ui = Renderer::default();
         let mut canvas = Canvas::new(720, 1600);
-        app.update(300);
+        app.update(1380);
         ui.draw(&mut app, &mut canvas);
         let initial = canvas.px.to_vec();
         let hits = app.hits.actions.clone();
         assert_eq!(app.delay(), 240);
-        for now in [540, 1080, 1620, 2160] {
+        for now in [1620, 2160, 2700, 3240] {
             app.update(now);
             assert!(app.dirty);
             let rect = ui.draw(&mut app, &mut canvas);
@@ -1194,7 +1256,7 @@ fn caret_blinks_update_only_the_insertion_point_and_match_full_frames() {
             assert_eq!(canvas.px[..] == initial[..], (now / 540) % 2 == 0);
         }
         app.key(Key::Char('d'));
-        app.update(2700);
+        app.update(3780);
         let damage = ui.draw(&mut app, &mut canvas);
         assert_eq!((damage.width(), damage.height()), (720, 1600));
     }

@@ -67,6 +67,17 @@ impl Renderer {
         self.previews.maintain(app);
         c.reset_clip();
         let repaint = std::mem::take(&mut app.repaint);
+        if repaint == Repaint::Bloom {
+            self.wash.restore_light(c, brand::DAMAGE);
+            brand::draw(
+                c,
+                brand::CENTER,
+                brand::PITCH,
+                if app.opening { app.now } else { BLOOM_MS },
+            );
+            app.dirty = false;
+            return brand::DAMAGE;
+        }
         if repaint == Repaint::Caret
             && matches!(app.panel, Panel::Search | Panel::Find | Panel::Instance)
             && let Some(caret) = &self.caret
@@ -244,9 +255,14 @@ impl Ui<'_> {
             Panel::Search | Panel::Providers | Panel::Instance
         );
         wash.paint(self.c, TOP as usize, true);
-        let cy = if search { 337 } else { 530 };
-        let t = app.sheet.value(app.now);
-        self.brand(W / 2, cy, if search { 126 } else { 152 }, t);
+        let cy = if search { brand::CENTER } else { 530 };
+        let pitch = if search { brand::PITCH } else { 7. };
+        brand::draw(
+            self.c,
+            cy,
+            pitch,
+            if app.opening { app.now } else { BLOOM_MS },
+        );
         self.mid("VioletHue", W / 2, cy + 121, W, medium(70, INK));
         if !search {
             let r = R(44, 772, W - 44, 886);
@@ -320,7 +336,7 @@ impl Ui<'_> {
                             0.5 + 0.5 * ((ms % 1600) as f32 * std::f32::consts::TAU / 1600.).cos()
                         };
                         let center = (v.y0 + v.y1) / 2;
-                        self.brand(W / 2, center, 70, pulse);
+                        brand::draw(self.c, center, 3.4 + 0.3 * pulse, BLOOM_MS);
                         if ms >= LONG_LOAD_MS {
                             action = Some(("Stop loading", Action::Reload));
                         }

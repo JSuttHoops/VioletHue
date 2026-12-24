@@ -12,11 +12,11 @@ use violethue::{
 };
 
 // VioletOS reserves a small shared set of 16 × 16, single-color Home icons.
-// Only claim an empty slot on request. Preserve any design the owner drew.
+// Only set or update the bundled design on request. Keep the owner's drawing.
 fn install_flower() -> &'static str {
     use violet::look;
     const ID: &str = "violethue";
-    const FLOWER: [u16; 16] = [
+    const OUTLINE: [u16; 16] = [
         0b0001_1110_0111_1000,
         0b0011_0011_1100_1100,
         0b0010_0001_1000_0100,
@@ -34,13 +34,31 @@ fn install_flower() -> &'static str {
         0b0000_0111_1110_0000,
         0b0000_0000_0000_0000,
     ];
+    const FLOWER: [u16; 16] = [
+        0b0001_1100_0011_1000,
+        0b0011_1110_0111_1100,
+        0b0011_1110_0111_1100,
+        0b0011_1100_0011_1100,
+        0b0001_0011_1100_1000,
+        0b0110_0110_0110_0110,
+        0b1110_1010_0101_0111,
+        0b1110_1111_1111_0111,
+        0b1110_1010_0101_0111,
+        0b0110_0110_0110_0110,
+        0b0111_0011_1100_1110,
+        0b0011_0000_0000_1100,
+        0b0000_0111_1110_0000,
+        0b0000_1111_1111_0000,
+        0b0000_0111_1110_0000,
+        0b0000_0011_1100_0000,
+    ];
     look::refresh();
     match look::look().own_icon(ID) {
         Some(&FLOWER) => "Flower already on Home",
-        Some(_) => "Custom icon kept",
-        None if !look::set_own_icon(ID, Some(FLOWER)) => "No free Home icon slots",
-        None if look::look().own_icon(ID) == Some(&FLOWER) => "Flower added to Home",
-        None => "Couldn’t save Home icon",
+        Some(icon) if icon != &OUTLINE => "Custom icon kept",
+        _ if !look::set_own_icon(ID, Some(FLOWER)) => "No free Home icon slots",
+        _ if look::look().own_icon(ID) == Some(&FLOWER) => "Flower added to Home",
+        _ => "Couldn’t save Home icon",
     }
 }
 
@@ -77,8 +95,14 @@ pub fn run() -> std::io::Result<()> {
     if Backend::CAN_ZOOM {
         violet::enable_multitouch();
     }
-    let clock = Instant::now();
-    let elapsed = || clock.elapsed().as_millis() as u64;
+    // Cold font and keyboard rendering can consume most of a short animation.
+    // Start the UI clock only once the user can see the first frame.
+    let clock = std::cell::OnceCell::<Instant>::new();
+    let elapsed = || {
+        clock
+            .get()
+            .map_or(0, |start| start.elapsed().as_millis() as u64)
+    };
     violet::log("VioletHue ready");
     let mut running = true;
     while running {
@@ -102,6 +126,7 @@ pub fn run() -> std::io::Result<()> {
         if app.dirty && app.focused {
             let damage = painter.draw(&mut app, &mut canvas);
             screen.show(&canvas, damage);
+            clock.get_or_init(Instant::now);
             samples.presented(&app);
         }
         samples.observe(&app);

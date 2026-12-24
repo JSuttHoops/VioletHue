@@ -1,4 +1,4 @@
-<img src="assets/violethue.svg" width="93" height="93" alt="A pixel violet with a golden globe at its center">
+<img src="assets/violethue.svg" width="96" height="96" alt="Violet dots form five petals around a graphite globe">
 
 # VioletHue
 
@@ -6,7 +6,7 @@ VioletHue is a Rust browser built on [VioletOS Ladybird](https://github.com/Immo
 
 Tap **Explore VioletHue** for an offline tour. Open an article and choose **••• → Reader** to change the font, spacing and colors while keeping links and photos. Search defaults to DuckDuckGo Lite. You can switch to Brave Search or enter a SearXNG address in Settings.
 
-Choose **Settings → Use flower on Home** to add the monochrome flower to the launcher.
+On startup, dots gather into a violet around a globe. **Settings → Reduce motion** skips the animation. **Use flower on Home** adds a monochrome version to the launcher.
 
 ## Tabs
 
