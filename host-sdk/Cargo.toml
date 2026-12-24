@@ -1,0 +1,18 @@
+[package]
+name = "violethue-host"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+name = "violet"
+path = "lib.rs"
+
+[dependencies]
+fontdue = "0.9"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
+miniz_oxide = "0.8"
+
+[features]
+image-fonts = []

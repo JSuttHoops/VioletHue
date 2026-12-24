@@ -1,0 +1,101 @@
+//! Explicit preferences and saved addresses are the only shell data written to disk.
+use crate::address::{self, Provider};
+use serde::{Deserialize, Serialize};
+
+pub const PIN_LIMIT: usize = 64;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pin {
+    pub url: String,
+    pub title: String,
+}
+
+#[derive(Clone, Default, Debug, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Profile {
+    pub pins: Vec<Pin>,
+    pub provider: Option<Provider>,
+    pub reduced_motion: bool,
+    pub solid_sheets: bool,
+    pub larger_text: bool,
+}
+impl Profile {
+    pub fn parse(raw: &str) -> Self {
+        if raw.len() > 512 * 1024 {
+            return Self::default();
+        }
+        let mut p: Self = serde_json::from_str(raw).unwrap_or_default();
+        let mut seen = std::collections::HashSet::new();
+        p.pins.retain_mut(|pin| {
+            let Some(url) = address::validated(&pin.url) else {
+                return false;
+            };
+            pin.url = url;
+            pin.title = address::safe_text(&pin.title);
+            seen.insert(pin.url.clone())
+        });
+        p.pins.truncate(PIN_LIMIT);
+        p
+    }
+    pub fn encode(&self) -> String {
+        serde_json::to_string(self).expect("profile is JSON-safe")
+    }
+    pub fn pinned(&self, url: &str) -> bool {
+        self.pins.iter().any(|p| p.url == url)
+    }
+    pub fn remove(&mut self, url: &str) {
+        self.pins.retain(|p| p.url != url);
+    }
+    pub fn add(&mut self, url: &str, title: &str) -> bool {
+        let Some(url) = address::validated(url) else {
+            return false;
+        };
+        self.remove(&url);
+        if self.pins.len() >= PIN_LIMIT {
+            return false;
+        }
+        self.pins.insert(
+            0,
+            Pin {
+                url,
+                title: address::safe_text(title),
+            },
+        );
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn pin_roundtrip() {
+        let mut p = Profile {
+            provider: Some(Provider::Brave),
+            ..Profile::default()
+        };
+        assert!(p.add("https://safe.test/?q=blue", "Page"));
+        assert!(!p.add("https://u:p@private/", "No"));
+        let q = Profile::parse(&p.encode());
+        assert!(q.pinned("https://safe.test/?q=blue"));
+        assert_eq!(q.provider, p.provider);
+        assert!(Profile::parse("bad data").pins.is_empty());
+    }
+    #[test]
+    fn untrusted_store_is_cleaned() {
+        let p = Profile::parse(
+            r#"{"pins":[{"title":"x","url":"file:///x"},{"title":"a","url":"https://a.net"},{"title":"b","url":"https://a.net/"}]}"#,
+        );
+        assert_eq!(p.pins.len(), 1);
+        assert_eq!(p.pins[0].title, "a");
+    }
+    #[test]
+    fn full_profile_does_not_drop_pins() {
+        let mut p = Profile::default();
+        for n in 0..PIN_LIMIT {
+            assert!(p.add(&format!("https://a.org/{n}"), "a"));
+        }
+        assert!(!p.add("https://b.org", "b"));
+        assert!(p.pinned("https://a.org/0"));
+    }
+}

@@ -1,0 +1,244 @@
+//! Handle each browser command once, regardless of its input source.
+use super::*;
+
+impl<E: Engine> Browser<E> {
+    pub(super) fn dismiss(&mut self) {
+        if self.keyboard {
+            self.act(Action::DismissKeyboard);
+            return;
+        }
+        let next = match self.panel {
+            Panel::Page => {
+                self.home = true;
+                return;
+            }
+            Panel::Search => {
+                self.editor = Editor::default();
+                self.return_to
+            }
+            Panel::Providers => self.choose_from,
+            Panel::Clear => Panel::Settings,
+            Panel::Pin | Panel::Info => {
+                self.recent_pin = None;
+                Panel::Menu
+            }
+            Panel::Pause => {
+                self.pending = None;
+                self.paused = None;
+                self.editor = Editor::default();
+                Panel::Page
+            }
+            Panel::Tabs if self.tabs.active().is_some() => Panel::Deck,
+            Panel::Find => {
+                self.editor = Editor::default();
+                Panel::Page
+            }
+            _ => Panel::Page,
+        };
+        self.change(next);
+    }
+    pub fn act(&mut self, a: Action) {
+        use Action::*;
+        if !self.focused {
+            return;
+        }
+        self.dirty = true;
+        match a {
+            Idle | Page => {}
+            Home => self.home = true,
+            Dismiss => self.dismiss(),
+            Back => self.traverse(-1),
+            Forward => self.traverse(1),
+            Reload => {
+                if let Some(id) = self.tabs.active() {
+                    self.change(Panel::Page);
+                    let tab = self.tabs.current_mut().unwrap();
+                    if tab.loading() {
+                        tab.status = Status::Stopped;
+                        self.send(Request::Stop);
+                    } else if matches!(
+                        tab.status,
+                        Status::Failed(_) | Status::Paused | Status::Stopped
+                    ) || !self.live.contains(&id)
+                    {
+                        self.discard(id);
+                        self.select_view(id, true);
+                    } else {
+                        tab.start(self.now);
+                        self.send(Request::Reload);
+                    }
+                }
+            }
+            New => self.search(true),
+            Edit => self.search(false),
+            SelectAddress => {
+                self.editor.selected = !self.editor.value.is_empty();
+                self.editor.cursor = self.editor.value.len();
+            }
+            Caret(byte) => {
+                if matches!(self.panel, Panel::Search | Panel::Find)
+                    && self.editor.value.is_char_boundary(byte)
+                {
+                    self.editor.selected = false;
+                    self.editor.cursor = byte;
+                    self.cursor_blink = self.now;
+                }
+            }
+            Menu => {
+                if self.tabs.current().is_some() {
+                    self.change(Panel::Menu)
+                } else {
+                    self.change(Panel::Settings)
+                }
+            }
+            Deck => self.show_deck(),
+            Center(i) => {
+                if i == self.deck {
+                    if let Some(tab) = self.tabs.all.get(i) {
+                        self.switch(tab.id);
+                    }
+                } else {
+                    self.center(i)
+                }
+            }
+            Pick(id) => self.switch(id),
+            Close(id) => self.close_tab(id),
+            Undo => {
+                if let Some((url, until)) = self.tabs.closed.take()
+                    && self.now < until
+                {
+                    self.open(&url, true);
+                }
+            }
+            List => self.change(Panel::Tabs),
+            Pins => self.change(Panel::Pins),
+            OpenLink => {
+                if let Some(url) = self.link_target.clone() {
+                    self.open(&url, true);
+                }
+            }
+            OpenPin(url) => {
+                if let Some(id) = self.tabs.match_url(&url) {
+                    self.switch(id)
+                } else if self.prefs.pinned(&url) {
+                    self.open(&url, true)
+                } else {
+                    self.alert("Pin removed");
+                }
+            }
+            Remove(url) => {
+                self.prefs.remove(&url);
+                self.changed_prefs();
+            }
+            Save => {
+                if let Some(t) = self.tabs.current() {
+                    let url = t.url().to_owned();
+                    if self.prefs.pinned(&url) {
+                        self.prefs.remove(&url);
+                        self.changed_prefs();
+                        self.alert("Pin removed");
+                    } else {
+                        self.recent_pin = Some(Pin {
+                            url,
+                            title: t.label(),
+                        });
+                        self.change(Panel::Pin);
+                    }
+                }
+            }
+            ConfirmPin => {
+                if let Some(p) = self.recent_pin.take() {
+                    self.change(Panel::Page);
+                    if self.prefs.add(&p.url, &p.title) {
+                        self.changed_prefs();
+                        self.alert("Saved to pins");
+                    } else {
+                        self.alert("Couldn’t save this address");
+                    }
+                }
+            }
+            Clear => self.change(Panel::Clear),
+            ConfirmClear => {
+                self.prefs.pins.clear();
+                self.changed_prefs();
+                self.change(Panel::Settings);
+                self.alert("Pins cleared");
+            }
+            Settings => self.change(Panel::Settings),
+            Pref(p) => {
+                match p {
+                    crate::browser::Pref::Motion => self.prefs.reduced_motion ^= true,
+                    crate::browser::Pref::Solid => self.prefs.solid_sheets ^= true,
+                    crate::browser::Pref::Larger => self.prefs.larger_text ^= true,
+                }
+                self.changed_prefs();
+            }
+            Providers => {
+                self.choose_from = self.panel;
+                self.change(Panel::Providers);
+            }
+            Provider(p) => {
+                self.prefs.provider = Some(p);
+                self.changed_prefs();
+                self.change(self.choose_from);
+            }
+            Key(k) => self.key(k),
+            ConfirmPause => {
+                if let Some(id) = self.paused.take() {
+                    self.pause_view(id);
+                }
+                match self.pending.take() {
+                    Some(Pending::New(url)) => self.open(&url, true),
+                    Some(Pending::Restore(id, retry)) => self.select_view(id, retry),
+                    Some(Pending::Replace(id, url)) if self.tabs.active() == Some(id) => {
+                        self.open(&url, false)
+                    }
+                    Some(Pending::Traverse(id, d)) if self.tabs.active() == Some(id) => {
+                        self.traverse(d)
+                    }
+                    _ => self.change(Panel::Page),
+                }
+            }
+            Copy => {
+                if let Some(url) = self
+                    .link_target
+                    .take()
+                    .or_else(|| self.tabs.current().map(|t| t.url().to_owned()))
+                {
+                    self.clipboard = Some(url);
+                    self.change(Panel::Page);
+                    self.alert("Copied inside VioletHue");
+                }
+            }
+            Info => self.change(Panel::Info),
+            Reader => {
+                if let Some(tab) = self.tabs.current_mut()
+                    && tab.status == Status::Ready
+                    && self.engine.reader_available(tab.id)
+                {
+                    let into = tab.current().reader_scroll.is_none().then_some(0);
+                    tab.set_reader(into);
+                    self.change(Panel::Page);
+                    self.send(Request::Reader(into));
+                }
+            }
+            Guide => self.open(address::GUIDE, true),
+            Find if E::CAN_FIND => {
+                self.editor = Editor::default();
+                self.change(Panel::Find);
+            }
+            Match(dir) if E::CAN_FIND => self.send(Request::Find(self.editor.value.clone(), dir)),
+            Zoom(n) if self.can_zoom() => {
+                self.change(Panel::Page);
+                self.send(Request::Zoom(W / 2, PAGE_H / 2, n as f64 * 0.15));
+            }
+            DismissKeyboard => {
+                self.send(Request::Key(3));
+                self.keyboard = false;
+                self.editor = Editor::default();
+                self.sync_focus();
+            }
+            _ => {}
+        }
+    }
+}

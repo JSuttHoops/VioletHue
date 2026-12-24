@@ -1,0 +1,2 @@
+caps: net
+why: Open web pages and their resources, and send searches only when you submit them.

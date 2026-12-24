@@ -1,0 +1,35 @@
+# Run the offline checks without writing to the cached emulator or the SDK.
+[CmdletBinding()]
+param(
+    [switch] $Arm64,
+    [switch] $Lint
+)
+
+$ErrorActionPreference = "Stop"
+$Root = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
+$Manifest = Join-Path $Root "Cargo.toml"
+if (-not (Test-Path -LiteralPath (Join-Path $Root "build/sdk/build/ladybird/AK/Rust/Cargo.toml"))) {
+    throw "Prepare the pinned SDK with python apps/violethue/tools/prepare.py before running these tests."
+}
+
+function Invoke-VioletHueCheck {
+    $Exe, $Arguments = $args
+    & $Exe @Arguments
+    if ($LASTEXITCODE -ne 0) { throw "$Exe failed ($LASTEXITCODE) during the VioletHue checks" }
+}
+
+Invoke-VioletHueCheck python -m unittest discover -s (Join-Path $Root "tests") -v
+Invoke-VioletHueCheck cargo test --manifest-path $Manifest --locked --workspace
+if ($Lint) {
+    Invoke-VioletHueCheck cargo fmt --manifest-path $Manifest -p violethue -p engine --check
+    Invoke-VioletHueCheck rustfmt --edition 2024 --check (Join-Path $Root "host-sdk/lib.rs")
+    Invoke-VioletHueCheck cargo clippy --manifest-path $Manifest --locked --all-targets --no-deps "--" -D warnings
+    $Scripts = @((Join-Path $Root "tools"), (Join-Path $Root "tests"))
+    Invoke-VioletHueCheck ruff check --no-cache @Scripts
+    Invoke-VioletHueCheck ruff format --no-cache --check @Scripts
+}
+if ($Arm64) {
+    $Config = Join-Path $Root ".cargo/config.toml"
+    Invoke-VioletHueCheck cargo check --release --locked --target aarch64-unknown-linux-musl --config $Config --manifest-path $Manifest --target-dir (Join-Path $Root "build/check-arm")
+}
+Write-Host "All requested VioletHue checks passed."

@@ -1,0 +1,51 @@
+[package]
+name = "violethue"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+default-run = "violethue"
+
+[workspace]
+members = ["engine"]
+exclude = ["build", "host-sdk"]
+resolver = "3"
+
+[dependencies]
+engine = { path = "engine" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+url = "2.5"
+
+[target.aarch64-unknown-linux-musl.dependencies]
+libc = "0.2"
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+strip = true
+codegen-units = 1
+panic = "abort"
+
+# Keep layout, rasterization, tokenization and TLS primitives optimized
+# for throughput while reducing the code fetched at first launch.
+[profile.release.package.engine]
+opt-level = 3
+
+[profile.release.package.libweb_html_tokenizer]
+opt-level = 3
+
+[profile.release.package.violet]
+opt-level = 3
+
+[profile.release.package.fontdue]
+opt-level = 3
+
+[profile.release.package.ring]
+opt-level = 3
+
+[profile.release.build-override]
+strip = false
+
+[profile.test]
+opt-level = 1

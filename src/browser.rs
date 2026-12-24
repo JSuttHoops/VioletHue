@@ -1,0 +1,594 @@
+//! Stateful browser controller. Commands flow out to one specific view, never
+//! to "whichever view is active" when a delayed response comes back.
+mod commands;
+mod input;
+mod navigation;
+mod sleep;
+
+use crate::address::{self, Intent, Provider};
+use crate::edit::{Editor, Key};
+use crate::motion::Glide;
+use crate::profile::{Pin, Profile};
+use crate::tabs::{Id, Status, TAB_LIMIT, Tabs};
+use crate::web::{Engine, Message, Request};
+use engine::violet::Rect;
+use std::collections::HashSet;
+
+pub const W: i32 = 720;
+pub const H: i32 = 1600;
+pub const TOP: i32 = 74;
+pub const BOTTOM: i32 = 1442;
+pub const KEYS_Y: i32 = 1060;
+pub const EDIT_BOTTOM: i32 = 940;
+pub const PAGE_H: i32 = BOTTOM - TOP;
+pub const CARD_STEP: i32 = 422;
+pub const LONG_LOAD_MS: u64 = 8_000;
+pub const TAB_SLEEP_MS: u64 = 30_000;
+const BLINK_MS: u64 = 540;
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Repaint {
+    #[default]
+    Full,
+    Toolbar,
+    Caret,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Panel {
+    Page,
+    Search,
+    Menu,
+    Deck,
+    Tabs,
+    Pins,
+    Settings,
+    Providers,
+    Pin,
+    Clear,
+    Pause,
+    Find,
+    Info,
+    Link,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pref {
+    Motion,
+    Solid,
+    Larger,
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    Idle,
+    Page,
+    Dismiss,
+    Home,
+    Back,
+    Forward,
+    Reload,
+    New,
+    Edit,
+    SelectAddress,
+    Caret(usize),
+    Menu,
+    Deck,
+    Center(usize),
+    Pick(Id),
+    Close(Id),
+    Undo,
+    List,
+    Pins,
+    OpenPin(String),
+    OpenLink,
+    Remove(String),
+    Save,
+    ConfirmPin,
+    Clear,
+    ConfirmClear,
+    Settings,
+    Pref(Pref),
+    Providers,
+    Provider(Provider),
+    Key(Key),
+    ConfirmPause,
+    Copy,
+    Info,
+    Reader,
+    Guide,
+    Find,
+    Match(i32),
+    Zoom(i32),
+    DismissKeyboard,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Target {
+    pub rect: Rect,
+    pub index: usize,
+}
+#[derive(Default)]
+pub struct Hits {
+    pub actions: Vec<Action>,
+    pub targets: Vec<Target>,
+}
+impl Hits {
+    pub fn add(&mut self, rect: Rect, action: Action) {
+        self.targets.push(Target {
+            rect,
+            index: self.actions.len(),
+        });
+        self.actions.push(action);
+    }
+    pub fn at(&self, x: i32, y: i32) -> Action {
+        self.targets
+            .iter()
+            .rev()
+            .find(|t| t.rect.contains(x, y))
+            .map_or(Action::Idle, |t| self.actions[t.index].clone())
+    }
+}
+#[derive(Clone, Debug)]
+struct Press {
+    action: Action,
+    start: (i32, i32),
+    last: (i32, i32),
+    stamp: u64,
+    moved: bool,
+    dx: f32,
+    speed: f32,
+    repeat_at: u64,
+    repeated: bool,
+}
+enum Pending {
+    New(String),
+    Restore(Id, bool),
+    Replace(Id, String),
+    Traverse(Id, i32),
+}
+
+pub struct Browser<E: Engine> {
+    pub tabs: Tabs,
+    pub engine: E,
+    pub prefs: Profile,
+    pub panel: Panel,
+    pub editor: Editor,
+    pub now: u64,
+    pub focused: bool,
+    pub home: bool,
+    pub dirty: bool,
+    pub(crate) repaint: Repaint,
+    pub save: bool,
+    pub toast: Option<(String, u64)>,
+    pub sheet: Glide,
+    pub slide: Glide,
+    pub deck: usize,
+    pub list_y: i32,
+    pub list_max: i32,
+    pub hits: Hits,
+    pub recent_pin: Option<Pin>,
+    pub link_target: Option<String>,
+    pub paused: Option<Id>,
+    pub query_new: bool,
+    pub keyboard: bool,
+    pub clipboard: Option<String>,
+    pub invalidate_previews: bool,
+    pub held: Option<Action>,
+    pub cursor_blink: u64,
+    pub birth: u64,
+    pub last_scroll: u64,
+    return_to: Panel,
+    choose_from: Panel,
+    pending: Option<Pending>,
+    inspecting: Option<(Id, u64)>,
+    live: HashSet<Id>,
+    press: Option<Press>,
+    focus: Option<(Id, i32)>,
+    visible: Option<Id>,
+    velocity: f32,
+    tick: u64,
+    last_page_work: u64,
+    inbox: Vec<(Id, Message)>,
+}
+
+impl<E: Engine> Browser<E> {
+    pub fn new(engine: E, prefs: Profile) -> Self {
+        let reduced = prefs.reduced_motion;
+        Self {
+            tabs: Tabs::default(),
+            engine,
+            prefs,
+            panel: Panel::Search,
+            editor: Editor::default(),
+            now: 0,
+            focused: true,
+            home: false,
+            dirty: true,
+            repaint: Repaint::Full,
+            save: false,
+            toast: None,
+            sheet: Glide::between(0., 1., 0, 200, reduced),
+            slide: Glide::default(),
+            deck: 0,
+            list_y: 0,
+            list_max: 0,
+            hits: Hits::default(),
+            recent_pin: None,
+            link_target: None,
+            paused: None,
+            query_new: true,
+            keyboard: false,
+            clipboard: None,
+            invalidate_previews: true,
+            held: None,
+            cursor_blink: 0,
+            birth: 0,
+            last_scroll: 0,
+            return_to: Panel::Page,
+            choose_from: Panel::Page,
+            pending: None,
+            inspecting: None,
+            live: HashSet::new(),
+            press: None,
+            focus: None,
+            visible: None,
+            velocity: 0.,
+            tick: 0,
+            last_page_work: 0,
+            inbox: vec![],
+        }
+    }
+    pub fn viewport(&self) -> Rect {
+        Rect::new(0, TOP, W, if self.keyboard { EDIT_BOTTOM } else { BOTTOM })
+    }
+    pub fn on_target(&self, id: Id) -> bool {
+        self.focused && self.tabs.active() == Some(id)
+    }
+    pub fn alert(&mut self, msg: &str) {
+        self.toast = Some((msg.to_string(), self.now + 2400));
+        self.dirty = true;
+    }
+    fn change(&mut self, next: Panel) {
+        self.inspecting = None;
+        if next != Panel::Link {
+            self.link_target = None;
+        }
+        if self.panel == Panel::Find && next != Panel::Find {
+            self.send(Request::Find(String::new(), 0));
+        }
+        self.keyboard = false;
+        self.panel = next;
+        self.velocity = 0.;
+        self.held = None;
+        self.press = None;
+        self.list_y = 0;
+        self.list_max = 0;
+        self.hits = Hits::default();
+        self.dirty = true;
+        self.cursor_blink = self.now;
+        let duration = match next {
+            Panel::Deck => 260,
+            Panel::Page => 0,
+            Panel::Search => 160,
+            _ => 200,
+        };
+        self.sheet = Glide::between(0., 1., self.now, duration, self.prefs.reduced_motion);
+        self.sync_focus();
+    }
+    fn changed_prefs(&mut self) {
+        self.save = true;
+        self.dirty = true;
+        if self.prefs.reduced_motion {
+            self.slide = Glide::fixed(self.deck as f32);
+            self.sheet = Glide::fixed(1.);
+            self.velocity = 0.;
+        }
+    }
+    /// Focus does not move with the deck cursor. Only selecting commits it.
+    fn sync_focus(&mut self) {
+        self.track_background_tabs();
+        // A page is still visible under a search or Find sheet. Background
+        // tabs and the deck only need their last frame.
+        let visible = self.tabs.active().filter(|id| {
+            self.live.contains(id)
+                && self.focused
+                && !matches!(self.panel, Panel::Deck | Panel::Tabs)
+        });
+        if self.visible != visible {
+            if let Some(id) = self.visible {
+                self.engine.send(id, Request::Visible(false));
+            }
+            if let Some(id) = visible {
+                self.engine.send(id, Request::Visible(true));
+            }
+            self.visible = visible;
+        }
+        let desired = self
+            .tabs
+            .active()
+            .filter(|id| self.live.contains(id) && self.focused && self.panel == Panel::Page)
+            .map(|id| (id, self.viewport().height()));
+        if desired == self.focus {
+            return;
+        }
+        if let Some((id, _)) = self.focus
+            && desired.map(|v| v.0) != Some(id)
+        {
+            self.engine.send(id, Request::Focus(false));
+        }
+        if let Some((id, h)) = desired {
+            self.engine.send(id, Request::Resize(h));
+            if self.focus.map(|v| v.0) != Some(id) {
+                self.engine.send(id, Request::Focus(true));
+            }
+        }
+        self.focus = desired;
+    }
+    pub fn focus_changed(&mut self, on: bool) {
+        self.focused = on;
+        if !on {
+            self.keyboard = false;
+            self.clipboard = None;
+            self.editor = Editor::default();
+            self.pending = None;
+            self.recent_pin = None;
+            self.paused = None;
+            self.tabs.closed = None;
+            self.toast = None;
+            self.change(Panel::Page);
+            self.invalidate_previews = true;
+            self.sleep_inactive(true);
+            self.engine.trim();
+        } else {
+            self.home = false;
+            self.sync_focus();
+            self.dirty = true;
+        }
+    }
+    pub fn low_memory(&mut self) {
+        self.invalidate_previews = true;
+        self.sleep_inactive(true);
+        self.engine.trim();
+        self.dirty = true;
+    }
+    fn send(&mut self, r: Request) {
+        if let Some(id) = self.tabs.active()
+            && self.live.contains(&id)
+        {
+            if matches!(r, Request::Text(_) | Request::Key(1))
+                && let Some(tab) = self.tabs.by_id_mut(id)
+            {
+                tab.protected_input = true;
+            }
+            self.last_page_work = self.now;
+            self.engine.send(id, r);
+        }
+    }
+    pub fn receive(&mut self, id: Id, msg: Message) {
+        if !self.live.contains(&id) {
+            return;
+        }
+        let active = self.on_target(id);
+        let Some(t) = self.tabs.by_id_mut(id) else {
+            return;
+        };
+        if active {
+            self.dirty = true;
+            if matches!(
+                &msg,
+                Message::Started | Message::Location(_) | Message::Error(_)
+            ) {
+                self.inspecting = None;
+            }
+        }
+        match msg {
+            Message::Started => {
+                if t.status != Status::Stopped {
+                    t.start(self.now);
+                }
+            }
+            Message::Location(url) => {
+                // Stop cancels loading. A partially loaded document can still
+                // navigate, so always show a changed committed destination.
+                let Some(url) = address::validated(&url) else {
+                    t.status = Status::Failed("Unsupported destination");
+                    return;
+                };
+                t.commit_location(url);
+            }
+            Message::Title(s) => t.set_title(&s),
+            Message::Ready => {
+                if t.loading() {
+                    t.status = Status::Ready;
+                    if let Some(offset) = t.current().reader_scroll {
+                        if self.engine.reader_available(id) {
+                            self.engine.send(id, Request::Reader(Some(offset)));
+                        } else {
+                            t.set_reader(None);
+                        }
+                    }
+                }
+            }
+            Message::Error(msg) => {
+                t.status = Status::Failed(msg);
+                t.revision += 1;
+                if active {
+                    self.keyboard = false;
+                    self.sync_focus();
+                }
+            }
+            Message::Keyboard(enabled) => {
+                if active && self.panel == Panel::Page && self.keyboard != enabled {
+                    self.keyboard = enabled;
+                    self.editor = Editor::default();
+                    self.sync_focus();
+                }
+            }
+            Message::Notice(msg) => {
+                if active && self.panel == Panel::Page {
+                    self.alert(msg);
+                }
+            }
+            Message::Damage => {
+                t.revision += 1;
+                if self.panel == Panel::Deck {
+                    self.dirty = true;
+                }
+            }
+            Message::Scroll(y) => t.set_scroll(y),
+            Message::Link(url) => {
+                if active && self.panel == Panel::Page {
+                    self.open(&url, false);
+                }
+            }
+            Message::LinkTarget(url) => {
+                if active
+                    && self.panel == Panel::Page
+                    && self
+                        .inspecting
+                        .is_some_and(|(tab, until)| tab == id && self.now <= until)
+                    && let Some(url) = address::validated(&url)
+                    && (address::local(&url).is_none() || address::local(t.url()).is_some())
+                {
+                    self.link_target = Some(url);
+                    self.change(Panel::Link);
+                }
+            }
+            Message::Found(n, total) => t.find = Some((n, total)),
+            Message::Icon(icon) => t.icon = icon,
+            Message::History(flags) => t.history_flags = Some(flags),
+        }
+    }
+
+    /// Tick only for active transitions, pending I/O, and renderer events.
+    pub fn update(&mut self, now: u64) {
+        self.repaint = Repaint::Full;
+        let before = self.now;
+        self.now = now;
+        let dt = self.now.saturating_sub(self.tick).clamp(1, 48) as f32;
+        self.tick = now;
+        if !self.focused {
+            return;
+        }
+        let mut inbox = std::mem::take(&mut self.inbox);
+        self.engine.pump(&mut inbox);
+        if !inbox.is_empty() {
+            self.last_page_work = now;
+        }
+        for (id, msg) in inbox.drain(..) {
+            self.receive(id, msg);
+        }
+        self.inbox = inbox;
+        self.sleep_inactive(false);
+        if self.sheet.moving(before) || self.slide.moving(before) {
+            self.dirty = true;
+        }
+        if self.toast.as_ref().is_some_and(|(_, t)| now >= *t) {
+            self.toast = None;
+            self.dirty = true;
+        }
+        if self.tabs.closed.as_ref().is_some_and(|(_, t)| now >= *t) {
+            self.tabs.closed = None;
+            self.dirty = true;
+        }
+        if self.panel == Panel::Page
+            && let Some(Status::Loading(start)) = self.tabs.current().map(|t| t.status)
+        {
+            // After the initial motion the progress bar and dots are the
+            // only moving parts. Never narrow a real input or page redraw.
+            let age = now.saturating_sub(start);
+            let was = before.saturating_sub(start);
+            if (age >= LONG_LOAD_MS && was < LONG_LOAD_MS)
+                || (!self.prefs.reduced_motion && (age < LONG_LOAD_MS || age / 120 != was / 120))
+            {
+                if was >= LONG_LOAD_MS
+                    && !self.dirty
+                    && !self.invalidate_previews
+                    && !self.keyboard
+                    && self.toast.is_none()
+                    && self.tabs.closed.is_none()
+                    && self.press.is_none()
+                    && self.velocity == 0.
+                {
+                    self.repaint = Repaint::Toolbar;
+                }
+                self.dirty = true;
+            }
+        }
+        if self.blinking() && self.caret_on(before) != self.caret_on(now) {
+            if !self.dirty
+                && !self.invalidate_previews
+                && self.press.is_none()
+                && self.toast.is_none()
+                && self.tabs.closed.is_none()
+            {
+                self.repaint = Repaint::Caret;
+            }
+            self.dirty = true;
+        }
+        if self.velocity.abs() > 0.04 && self.panel == Panel::Page {
+            let delta = (self.velocity * dt).round() as i32;
+            self.send(Request::Scroll(W / 2, PAGE_H / 2, 0, delta));
+            self.velocity *= (-dt / 230.).exp();
+            self.dirty = true;
+        } else {
+            self.velocity = 0.;
+        }
+        if let Some(p) = &mut self.press
+            && !p.moved
+            && p.repeat_at <= now
+        {
+            p.repeated = true;
+            if p.action == Action::Page {
+                p.repeat_at = u64::MAX;
+                let (x, y) = p.start;
+                self.inspect_link(x, y);
+            } else {
+                p.repeat_at = now + 62;
+                self.key(Key::Delete);
+            }
+        }
+    }
+    pub fn busy(&self) -> bool {
+        self.tabs.current().is_some_and(|t| t.loading())
+    }
+    pub fn live_count(&self) -> usize {
+        self.live.len()
+    }
+    fn blinking(&self) -> bool {
+        matches!(self.panel, Panel::Search | Panel::Find)
+            && !self.prefs.reduced_motion
+            && !self.editor.selected
+    }
+    pub(crate) fn caret_on(&self, now: u64) -> bool {
+        self.prefs.reduced_motion
+            || (now.saturating_sub(self.cursor_blink) / BLINK_MS).is_multiple_of(2)
+    }
+    pub fn delay(&self) -> u64 {
+        if !self.focused {
+            return 400;
+        }
+        let delay =
+            if self.sheet.moving(self.now) || self.slide.moving(self.now) || self.velocity != 0. {
+                16
+            } else if self.press.is_some() || self.busy() {
+                32
+            } else if self.engine.has_work() {
+                // Polling the input device wakes immediately on the next touch.
+                // Preserve frame cadence while a page animates, then back off.
+                if self.now.saturating_sub(self.last_page_work) < 2_000 {
+                    32
+                } else {
+                    120
+                }
+            } else if self.toast.is_some() || self.tabs.closed.is_some() {
+                100
+            } else {
+                1_000
+            };
+        if self.blinking() {
+            delay.min(BLINK_MS - self.now.saturating_sub(self.cursor_blink) % BLINK_MS)
+        } else {
+            delay
+        }
+    }
+}

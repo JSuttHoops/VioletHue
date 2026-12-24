@@ -1,0 +1,235 @@
+//! Tab lifecycle, navigation history and the live renderer budget.
+use super::*;
+
+impl<E: Engine> Browser<E> {
+    pub fn can_zoom(&self) -> bool {
+        E::CAN_ZOOM
+    }
+    pub(super) fn detach_view(&mut self, id: Id) {
+        self.live.remove(&id);
+        if self.visible == Some(id) {
+            self.visible = None;
+        }
+        if self.focus.map(|f| f.0) == Some(id) {
+            self.focus = None;
+        }
+    }
+    pub(super) fn discard(&mut self, id: Id) {
+        self.detach_view(id);
+        self.engine.close(id);
+    }
+    fn open_view(&mut self, id: Id) {
+        let Some(t) = self.tabs.by_id_mut(id) else {
+            return;
+        };
+        t.start(self.now);
+        if !self.engine.create(id, PAGE_H) {
+            t.status = Status::Failed("Couldn’t start this page");
+            self.dirty = true;
+            return;
+        }
+        self.live.insert(id);
+        if let Some(t) = self.tabs.by_id(id) {
+            let request = Request::Load(t.url().to_owned(), t.current().scroll);
+            self.engine.send(id, request);
+        }
+        self.sync_focus();
+    }
+    fn require_space(&mut self, pending: Pending) -> bool {
+        if self.live.is_empty() {
+            return true;
+        }
+        let candidate = if self.engine.needs_single_view() {
+            // Do not open a document into an already tight pool. Ask before
+            // discarding input, even when the protected view is still active.
+            let protected = self
+                .tabs
+                .all
+                .iter()
+                .find(|t| self.live.contains(&t.id) && t.protected_input)
+                .map(|t| t.id);
+            if protected.is_none() {
+                while let Some(id) = self.live.iter().copied().next() {
+                    self.pause_view(id);
+                }
+            }
+            protected
+        } else {
+            self.tabs.pause_candidate(&self.live, E::LIMIT)
+        };
+        if let Some(id) = candidate {
+            // A static page without user edits can always be reconstructed
+            // from its history and scroll offset. Keep typing uninterrupted.
+            if self.tabs.by_id(id).is_some_and(|tab| !tab.protected_input) {
+                self.pause_view(id);
+                return true;
+            }
+            self.paused = Some(id);
+            self.pending = Some(pending);
+            self.change(Panel::Pause);
+            false
+        } else {
+            true
+        }
+    }
+    pub(super) fn open(&mut self, value: &str, new: bool) {
+        let Some(url) = address::validated(value) else {
+            self.alert("Check this address");
+            return;
+        };
+        if new || self.tabs.active().is_none() {
+            if self.tabs.all.len() >= TAB_LIMIT {
+                self.alert("Close a tab to open another");
+                return;
+            }
+            if !self.require_space(Pending::New(url.clone())) {
+                return;
+            }
+            let Some(id) = self.tabs.create(url, self.now) else {
+                return;
+            };
+            self.change(Panel::Page);
+            self.open_view(id);
+        } else if let Some(id) = self.tabs.active() {
+            if !self.live.contains(&id) && !self.require_space(Pending::Replace(id, url.clone())) {
+                return;
+            }
+            self.change(Panel::Page);
+            let tab = self.tabs.current_mut().unwrap();
+            if tab.status == Status::Ready
+                && url.contains('#')
+                && let Some(y) = self.engine.jump(id, &url, None)
+            {
+                tab.commit_location(url);
+                tab.set_scroll(y);
+                tab.find = None;
+            } else {
+                tab.navigate(url.clone(), self.now);
+                if self.live.contains(&id) {
+                    self.send(Request::Load(url, 0));
+                } else {
+                    self.open_view(id);
+                }
+            }
+        }
+        self.editor.clear();
+        self.toast = None;
+    }
+    pub(super) fn switch(&mut self, id: Id) {
+        self.select_view(id, false);
+    }
+    pub(super) fn select_view(&mut self, id: Id, retry: bool) {
+        let Some(tab) = self.tabs.by_id(id) else {
+            self.alert("This tab has closed");
+            return;
+        };
+        // Returning to a stopped or failed page must not start a request.
+        let load = !self.live.contains(&id)
+            && (retry || !matches!(tab.status, Status::Stopped | Status::Failed(_)));
+        if load && !self.require_space(Pending::Restore(id, retry)) {
+            return;
+        }
+        self.tabs.select(id);
+        self.change(Panel::Page);
+        if load {
+            self.open_view(id);
+        }
+        self.editor = Editor::default();
+    }
+    pub(super) fn traverse(&mut self, d: i32) {
+        let Some(id) = self.tabs.active() else { return };
+        if !self
+            .tabs
+            .current()
+            .is_some_and(|t| (d == -1 && t.back()) || (d == 1 && t.forward()))
+        {
+            return;
+        }
+        if !self.live.contains(&id) && !self.require_space(Pending::Traverse(id, d)) {
+            return;
+        }
+        if let Some(tab) = self.tabs.current_mut()
+            && tab.revisit_anchor(d, |entry| {
+                self.engine.jump(id, &entry.url, Some(entry.scroll))
+            })
+        {
+            self.change(Panel::Page);
+            return;
+        }
+        if let Some(t) = self.tabs.current_mut()
+            && t.move_by(d, self.now)
+        {
+            let r = Request::Traverse(d, t.url().into(), t.current().scroll);
+            self.change(Panel::Page);
+            if self.live.contains(&id) {
+                self.send(r);
+            } else {
+                self.open_view(id);
+            }
+        }
+    }
+    pub(super) fn search(&mut self, new: bool) {
+        self.return_to = self.panel;
+        self.query_new = new || self.tabs.active().is_none();
+        let draft = if self.query_new {
+            ""
+        } else {
+            self.tabs.current().unwrap().url()
+        };
+        self.editor = Editor::new(draft);
+        self.change(Panel::Search);
+    }
+    pub(super) fn submit(&mut self) {
+        match address::classify(&self.editor.value) {
+            Intent::Empty => {}
+            Intent::Invalid => self.alert("Check this address"),
+            Intent::Open(url) => self.open(&url, self.query_new),
+            Intent::Search(q) => {
+                if let Some(p) = self.prefs.provider {
+                    self.open(&p.query(&q), self.query_new);
+                } else {
+                    self.choose_from = Panel::Search;
+                    self.change(Panel::Providers);
+                }
+            }
+        }
+    }
+    pub(super) fn close_tab(&mut self, id: Id) {
+        if !self.tabs.close(id, self.now) {
+            return;
+        }
+        self.discard(id);
+        self.deck = self.deck.min(self.tabs.all.len().saturating_sub(1));
+        self.slide = Glide::fixed(self.deck as f32);
+        if self.tabs.all.is_empty() {
+            self.change(Panel::Page);
+            self.search(true);
+        } else if !matches!(self.panel, Panel::Deck | Panel::Tabs) {
+            let next = self.tabs.active().unwrap();
+            self.switch(next);
+        } else {
+            self.sync_focus();
+        }
+        self.toast = None;
+    }
+    pub(super) fn show_deck(&mut self) {
+        if self.tabs.all.is_empty() {
+            self.search(true);
+            return;
+        }
+        self.deck = self.tabs.index();
+        self.slide = Glide::fixed(self.deck as f32);
+        self.change(Panel::Deck);
+    }
+    pub fn center(&mut self, i: usize) {
+        self.deck = i.min(self.tabs.all.len().saturating_sub(1));
+        self.slide = Glide::between(
+            self.slide.value(self.now),
+            self.deck as f32,
+            self.now,
+            260,
+            self.prefs.reduced_motion,
+        );
+        self.dirty = true;
+    }
+}

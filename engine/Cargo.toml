@@ -1,0 +1,18 @@
+[package]
+name = "engine"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+path = "lib.rs"
+
+[dependencies]
+ak = { path = "../build/sdk/build/ladybird/AK/Rust" }
+libweb_html_tokenizer = { path = "../build/sdk/build/ladybird/Libraries/LibWeb/HTML/Parser/Rust" }
+
+[target.'cfg(all(target_arch = "aarch64", target_os = "linux", target_env = "musl"))'.dependencies]
+violet = { path = "../build/sdk/apps/lib/violet" }
+
+[target.'cfg(not(all(target_arch = "aarch64", target_os = "linux", target_env = "musl")))'.dependencies]
+violethue-host = { path = "../host-sdk" }

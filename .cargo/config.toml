@@ -1,0 +1,4 @@
+[env]
+CC_aarch64_unknown_linux_musl = { value = "tools/cc.cmd", relative = true }
+AR_aarch64_unknown_linux_musl = { value = "tools/ar.cmd", relative = true }
+LADYBIRD_LINKS_AK = "1"

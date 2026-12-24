@@ -1,0 +1,71 @@
+//! The rendering boundary. All messages are addressed to a stable tab ID.
+//! Input is in physical viewport pixels, with system UI and browser chrome removed.
+use crate::tabs::Id;
+use engine::violet::{Canvas, Rect};
+
+mod portable;
+pub use portable::Portable as Backend;
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum Request {
+    Load(String, i32),
+    Traverse(i32, String, i32),
+    Stop,
+    Reload,
+    Focus(bool),
+    Visible(bool),
+    Resize(i32),
+    Tap(i32, i32),
+    InspectLink(i32, i32),
+    Scroll(i32, i32, i32, i32),
+    Zoom(i32, i32, f64),
+    Text(String),
+    Key(u32),
+    Find(String, i32),
+    Reader(Option<i32>),
+}
+
+#[derive(Debug)]
+pub enum Message {
+    Started,
+    Location(String),
+    Title(String),
+    Ready,
+    Error(&'static str),
+    Notice(&'static str),
+    Keyboard(bool),
+    Damage,
+    Scroll(i32),
+    Link(String),
+    LinkTarget(String),
+    Found(usize, usize),
+    Icon(Option<Vec<u32>>),
+    History(u32),
+}
+
+pub trait Engine {
+    const NAME: &'static str;
+    const LIMIT: usize;
+    const CAN_FIND: bool;
+    const CAN_ZOOM: bool;
+    /// A successful paint replaces every pixel of the viewport.
+    const OPAQUE_FRAME: bool = false;
+    /// Check the shared app pool only on a request for another live view.
+    fn needs_single_view(&self) -> bool {
+        false
+    }
+    fn reader_available(&self, _id: Id) -> bool {
+        false
+    }
+    /// Jump within a live document. A saved offset comes from history.
+    fn jump(&mut self, _id: Id, _url: &str, _saved: Option<i32>) -> Option<i32> {
+        None
+    }
+    fn create(&mut self, id: Id, h: i32) -> bool;
+    fn send(&mut self, id: Id, request: Request);
+    fn close(&mut self, id: Id);
+    fn pump(&mut self, out: &mut Vec<(Id, Message)>);
+    fn paint(&self, id: Id, c: &mut Canvas, viewport: Rect) -> bool;
+    fn trim(&mut self);
+    fn has_work(&self) -> bool;
+}

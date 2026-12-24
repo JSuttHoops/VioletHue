@@ -1,0 +1,73 @@
+"""Prepare an isolated, reproducible checkout of the VioletOS browser and SDK."""
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parents[1]
+SDK = HERE / "build/sdk"
+SOURCE = "https://github.com/Immortal-Protocols/VioletOS.git"
+REVISION = "ede6453b139adcd96c446c29d8a8f24e11a552da"
+PARSER = "c87319cd8b89404aff26d791fb6a2c8007fe1b65"
+
+
+def run(*args):
+    subprocess.run(args, cwd=HERE, check=True)
+
+
+def git(*args):
+    run("git", "-C", SDK, *args)
+
+
+def verify(folder, revision):
+    head = subprocess.check_output(
+        ["git", "-C", folder, "rev-parse", "HEAD"], text=True
+    ).strip()
+    if head != revision:
+        raise SystemExit(
+            f"{folder} at {head}, expected {revision}. Use a fresh build directory."
+        )
+
+
+def main():
+    if not (SDK / ".git").is_dir():
+        SDK.mkdir(parents=True, exist_ok=True)
+        git("init", "-q")
+        git("remote", "add", "origin", SOURCE)
+    # Fetch again if an earlier connection failed before the checkout. Keep
+    # an existing HEAD intact so verify() can flag a different SDK revision.
+    if subprocess.run(
+        ["git", "-C", SDK, "rev-parse", "--quiet", "--verify", "HEAD"],
+        stdout=subprocess.DEVNULL,
+        check=False,
+    ).returncode:
+        git("sparse-checkout", "init", "--cone")
+        git(
+            "sparse-checkout",
+            "set",
+            "apps/open/ladybird",
+            "apps/lib/violet",
+            "tools",
+            "targets/moto-g-pure",
+        )
+        git("fetch", "--depth", "1", "--filter=blob:none", "origin", REVISION)
+        git("checkout", "--detach", REVISION)
+    verify(SDK, REVISION)
+    if not (SDK / "targets/moto-g-pure/credential.rs").is_file():
+        git("sparse-checkout", "add", "targets/moto-g-pure")
+    parser = SDK / "build/ladybird"
+    if (parser / ".git").exists():
+        verify(parser, PARSER)
+    run(sys.executable, SDK / "tools/fetch_ladybird.py")
+    verify(parser, PARSER)
+    tools = HERE / "build/toolchain"
+    if os.name == "nt" and not (tools / "ziglang/zig.exe").is_file():
+        run(
+            sys.executable, "-m", "pip", "install", "--target", tools, "ziglang==0.14.1"
+        )
+    print(f"VioletOS {REVISION[:12]} / Ladybird {PARSER[:12]} ready")
+
+
+if __name__ == "__main__":
+    main()

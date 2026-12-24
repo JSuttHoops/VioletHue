@@ -1,0 +1,13 @@
+/.violet/
+.env
+.env.*
+/build/
+/target/
+/out/
+/captures/
+/profiles/
+*.vbdl
+*.log
+__pycache__/
+.DS_Store
+Thumbs.db
