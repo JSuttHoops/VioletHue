@@ -136,9 +136,19 @@ pub fn run() -> std::io::Result<()> {
             let stamp = if e.t_us == 0 { app.now } else { e.t_us / 1000 };
             match e.kind {
                 LIFECYCLE => match e.value {
-                    FOCUS_GAINED => app.focus_changed(true),
+                    FOCUS_GAINED => {
+                        // Measure the remaining pool before restoring the selected page.
+                        samples.background(&app);
+                        app.focus_changed(true);
+                    }
                     FOCUS_LOST => {
-                        app.focus_changed(false);
+                        // Trusted UI also emits FOCUS_LOST while this app is
+                        // still in front, e.g. the first network permission.
+                        let covered = app.busy()
+                            && violet::sys("status")
+                                .split_ascii_whitespace()
+                                .any(|item| item == "focused=1");
+                        app.focus_lost(covered);
                         painter.clear();
                         pinch.reset();
                     }

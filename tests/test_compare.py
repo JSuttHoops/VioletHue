@@ -65,6 +65,18 @@ class Timings(unittest.TestCase):
             http.close()
         self.assertIs(relay.hosts, initial)
 
+    def test_return_from_home_expects_one_article_reload_before_the_link(self):
+        relay = SimpleNamespace(hosts={})
+        with bench.article(relay, reload_on_return=True) as hits:
+            http = http_client(relay)
+            for path in ("/", "/", "/two"):
+                http.request("GET", path)
+                response = http.getresponse()
+                self.assertEqual(response.status, 200)
+                response.read()
+            http.close()
+            self.assertEqual(len(hits), 3)
+
     def test_unexpected_request_fails_the_measurement(self):
         relay = SimpleNamespace(hosts={})
         with (

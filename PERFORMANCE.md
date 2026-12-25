@@ -69,7 +69,13 @@ The [comparison script](tools/compare.py) serves the same small HTML articles th
 - After Enter, a local redirect, linked stylesheet, visible text and decoded PNG took 0.398 s in VioletHue and 2.850 s in stock. The [fixture](tools/check_page.py) also verifies the relative link. Switching Reader on and off, jumping to a section and using Back made no extra requests in VioletHue.
 - In one public HTTPS check, visible text on `example.com` took 0.389 s in VioletHue and 2.771 s in stock after Enter. Network conditions vary. This observation is separate from the local comparison.
 
-## Tab memory
+## Current tab behavior
+
+In the [one-page tests](MEMORY.md#one-live-page), the lightweight build held one live view with twelve open tabs. The switcher made no page requests. Returning from Home fetched a small loopback article once in 0.223 seconds. This timing is specific to that local page.
+
+## Historical tab memory
+
+These timings predate immediate tab release. Current builds unload the previous document on each switch and reload an unedited page on return from Home.
 
 The [emulator counters](src/device/metrics.rs) report the app’s main memory and the OS display surface separately. These are point samples from a single dedicated run with small pages. They do not measure peak allocations on arbitrary sites.
 
@@ -84,7 +90,7 @@ The [emulator counters](src/device/metrics.rs) report the app’s main memory an
 
 The app used 52 KiB more main memory with twelve idle tabs than with the first article alone. This includes allocator and UI state. When a tab sleeps, it releases its layout, decoded images and Reader content. Short-lived previews and the navigation record can remain. Edited forms can keep a view live. Previewing a sleeping tab made zero requests. Selecting it made one.
 
-## Returning from Home
+## Historical return from Home
 
 In two separate runs per browser, the guest logged an OS freeze during 21 seconds on Home. Both apps kept their process IDs and redisplayed the first article without an extra request. The link timer below is for the tap after that pause. A retained frame can appear before interaction is fully responsive.
 

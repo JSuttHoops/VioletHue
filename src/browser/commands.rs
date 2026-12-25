@@ -9,7 +9,7 @@ impl<E: Engine> Browser<E> {
         }
         let next = match self.panel {
             Panel::Page => {
-                self.home = true;
+                self.act(Action::Home);
                 return;
             }
             Panel::Search => {
@@ -36,6 +36,14 @@ impl<E: Engine> Browser<E> {
             }
             _ => Panel::Page,
         };
+        if next == Panel::Page
+            && let Some(tab) = self.tabs.current()
+            && tab.status == Status::Paused
+        {
+            // Closing the selected card leaves a sleeping neighbor in the deck.
+            self.switch(tab.id);
+            return;
+        }
         self.change(next);
     }
     pub fn act(&mut self, a: Action) {
@@ -46,7 +54,7 @@ impl<E: Engine> Browser<E> {
         self.dirty = true;
         match a {
             Idle | Page => {}
-            Home => self.home = true,
+            Home => self.home = self.release_page(Pending::Home),
             InstallFlower if self.panel == Panel::Settings => self.install_flower = true,
             Dismiss => self.dismiss(),
             SiteLink(i) if self.panel == Panel::Navigation => {
@@ -75,7 +83,7 @@ impl<E: Engine> Browser<E> {
                     } else if matches!(
                         tab.status,
                         Status::Failed(_) | Status::Paused | Status::Stopped
-                    ) || !self.live.contains(&id)
+                    ) || self.live != Some(id)
                     {
                         self.discard(id);
                         self.select_view(id, true);
@@ -296,12 +304,7 @@ impl<E: Engine> Browser<E> {
                     Some(Pending::New(url, script)) => self.open_mode(&url, true, script),
                     Some(Pending::Offline(url)) => self.open_pin(url),
                     Some(Pending::Restore(id, retry)) => self.select_view(id, retry),
-                    Some(Pending::Replace(id, url)) if self.tabs.active() == Some(id) => {
-                        self.open(&url, false)
-                    }
-                    Some(Pending::Traverse(id, d)) if self.tabs.active() == Some(id) => {
-                        self.traverse(d)
-                    }
+                    Some(Pending::Home) => self.home = true,
                     _ => self.change(Panel::Page),
                 }
             }
@@ -344,16 +347,14 @@ impl<E: Engine> Browser<E> {
                 self.prefs.reading = next;
                 self.changed_prefs();
                 self.invalidate_previews = true;
-                // Apply to the live Readers only. A sleeping tab picks up the
-                // preference through Message::Ready the next time it opens.
-                for &id in &self.live {
-                    if let Some(t) = self.tabs.by_id_mut(id)
-                        && t.status == Status::Ready
-                        && let Some(y) = t.current().reader_scroll
-                    {
-                        t.find = None;
-                        self.engine.send(id, Request::Reader(Some(y), next));
-                    }
+                // Sleeping readers pick up this preference on Message::Ready.
+                if let Some(id) = self.live
+                    && let Some(t) = self.tabs.by_id_mut(id)
+                    && t.status == Status::Ready
+                    && let Some(y) = t.current().reader_scroll
+                {
+                    t.find = None;
+                    self.engine.send(id, Request::Reader(Some(y), next));
                 }
             }
             Guide => self.open(address::GUIDE, true),

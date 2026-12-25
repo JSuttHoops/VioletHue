@@ -28,42 +28,57 @@ impl Thumbnails {
         if app.expanding_tab() {
             // A sleeping tab can start loading while its last preview grows.
             // Keep just the selected frame, even if a repaint arrives mid-zoom.
-            self.live.retain(|p| Some(p.id) == app.tabs.active());
+            self.compact_others(app);
             return;
         }
         self.cards.clear();
         self.expire(app.now);
-        self.live.retain(|p| {
-            app.tabs.by_id(p.id).is_some_and(|t| {
-                t.revision == p.revision && t.status != Status::Paused && !t.protected_input
-            })
-        });
         self.recent.retain(|p| {
             app.tabs.by_id(p.id).is_some_and(|t| {
                 !t.protected_input
                     && t.revision == p.revision
-                    && (t.status == Status::Paused || t.hidden_since.is_some())
+                    && (t.status == Status::Paused || app.query_new && app.panel == Panel::Search)
             })
         });
         if app.panel == Panel::Deck {
+            self.live.retain(|p| {
+                app.tabs.by_id(p.id).is_some_and(|t| {
+                    t.revision == p.revision && t.status != Status::Paused && !t.protected_input
+                })
+            });
             return;
         }
-        // When the user leaves the deck to open another tab, recycle the
-        // background preview before the view is released. Never repaint an
-        // old document, store a draft, or retain the large allocation here.
-        if app.panel == Panel::Search && app.query_new {
-            for mut preview in self.live.drain(..) {
-                if Some(preview.id) == app.tabs.active() || app.now >= preview.expires {
-                    continue;
-                }
-                if self.recent.len() == 3 {
-                    self.recent.remove(0);
-                }
-                preview.compact();
-                self.recent.push(preview);
+        self.compact_others(app);
+        self.live.clear();
+    }
+
+    // The outgoing page will be gone before the next paint. Only a small,
+    // short-lived copy of a card already drawn in the deck may survive.
+    fn compact_others<E: Engine>(&mut self, app: &Browser<E>) {
+        let opening = app.panel == Panel::Search && app.query_new;
+        let active = app.tabs.active();
+        let mut i = 0;
+        while i < self.live.len() {
+            let p = &self.live[i];
+            if Some(p.id) == active && !opening {
+                i += 1;
+                continue;
             }
-        } else {
-            self.live.clear();
+            let mut p = self.live.swap_remove(i);
+            if app.now >= p.expires
+                || !app.tabs.by_id(p.id).is_some_and(|t| {
+                    !t.protected_input
+                        && t.revision == p.revision
+                        && (opening || t.status == Status::Paused)
+                })
+            {
+                continue;
+            }
+            if self.recent.len() == 3 {
+                self.recent.remove(0);
+            }
+            p.compact();
+            self.recent.push(p);
         }
     }
 }
@@ -127,7 +142,7 @@ impl Preview {
             revision: tab.revision,
             width,
             pixels,
-            expires: app.now.saturating_add(TAB_SLEEP_MS),
+            expires: app.now.saturating_add(30_000),
         })
     }
     fn paint(&self, c: &mut Canvas, r: Rect, radius: i32, dim: u32) {

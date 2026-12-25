@@ -82,6 +82,9 @@ impl Scripts {
     pub(in crate::web) fn active(&self) -> bool {
         self.state == ScriptState::Ready && self.slot.as_ref().is_some_and(|s| s.visible)
     }
+    pub(in crate::web) fn has_view(&self) -> bool {
+        self.slot.is_some()
+    }
     pub(in crate::web) fn owns(&self, id: Id) -> bool {
         self.slot.as_ref().is_some_and(|s| s.id == id)
     }
@@ -169,9 +172,8 @@ impl Scripts {
         }
     }
     pub(in crate::web) fn trim(&self) {
-        if self.state != ScriptState::Ready {
-            return;
-        }
+        // A focus loss can race startup. Queue the trim so the preloaded
+        // blank view is released even while the UI thread is asleep.
         if let Some(tx) = &self.control {
             let _ = tx.send(Control::Trim);
         }
@@ -352,6 +354,17 @@ mod tests {
             input.try_iter().collect::<Vec<_>>(),
             [Request::Visible(false), Request::Focus(false), next]
         );
+    }
+
+    #[test]
+    fn trim_during_startup_reaches_the_hidden_preload() {
+        let (mut js, commands, ready) = cold();
+        js.trim();
+        assert!(matches!(commands.try_recv(), Ok(Control::Trim)));
+        ready.send(Ok(())).unwrap();
+        js.pump(&mut vec![]);
+        assert!(!js.has_view());
+        assert!(commands.try_recv().is_err());
     }
 
     #[test]

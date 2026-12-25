@@ -8,6 +8,10 @@ After the first screen appears, [one worker](src/web/ladybird/worker.rs) loads L
 
 VioletHue checks readiness when you start a navigation. During startup, it opens the lightweight version without waiting. Reload after startup to let the page run scripts. Your reading position and form input stay undisturbed when the engine becomes ready. Offline articles always use the lightweight renderer. Only one JavaScript document stays live at a time.
 
+## Tab memory
+
+Only the selected tab owns a document. Leaving an unedited page for another tab or app releases its view, including its frame buffers. VioletHue can keep the engine libraries and shared services in memory until VioletOS ends the process. The session keeps navigation history in memory. Reloading a tab can reset video position and other page state.
+
 ## Requests and compatibility
 
 When VioletHue detects scripts in a lightweight response, Ladybird requests the destination again to handle the site’s origin, cookies and response policies itself. That second request can add latency. The two engines don’t share session state. Choose **••• → Use lightweight mode** to keep a tab on VioletHue’s own renderer, or **Return to automatic mode** to restore detection. Both reload the current tab.

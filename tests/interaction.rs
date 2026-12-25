@@ -3,7 +3,7 @@ use engine::violet::{Canvas, Rect};
 use std::collections::HashSet;
 use violethue::{
     address::{self, Provider},
-    browser::{Action as A, Browser, EDIT_BOTTOM, PAGE_H, Panel, Pref, TAB_SLEEP_MS, TOP},
+    browser::{Action as A, Browser, EDIT_BOTTOM, PAGE_H, Panel, Pref, TOP},
     edit::Key,
     profile::Profile,
     tabs::{Id, Status, TAB_LIMIT, UNDO_MS},
@@ -20,21 +20,20 @@ struct Spy {
     trims: usize,
     fail_create: bool,
     pending_first_paint: bool,
-    tight_pool: bool,
 }
 impl Engine for Spy {
     const NAME: &'static str = "Test";
-    const LIMIT: usize = 2;
     const CAN_FIND: bool = true;
     const CAN_ZOOM: bool = true;
     const OPAQUE_FRAME: bool = true;
     fn set_protection(&mut self, policy: engine::shield::Protection) {
         self.protection = Some(policy);
     }
-    fn needs_single_view(&self) -> bool {
-        self.tight_pool
-    }
     fn create(&mut self, id: Id, _: i32) -> bool {
+        assert!(
+            self.live.is_empty(),
+            "previous page must close before allocation"
+        );
         !self.fail_create && self.live.insert(id)
     }
     fn close(&mut self, id: Id) {
@@ -75,7 +74,7 @@ fn blank() -> App {
 }
 
 #[test]
-fn idle_views_sleep_but_the_active_page_and_its_metadata_survive() {
+fn previous_views_sleep_immediately_but_the_active_page_and_its_metadata_survive() {
     let mut a = blank();
     let first = open(&mut a, "one.test");
     a.receive(first, Message::Title("One".into()));
@@ -85,9 +84,6 @@ fn idle_views_sleep_but_the_active_page_and_its_metadata_survive() {
     let mut ui = Renderer::default();
     let mut c = Canvas::new(720, 1600);
     ui.draw(&mut a, &mut c);
-    a.update(TAB_SLEEP_MS - 1);
-    assert_eq!(a.engine.live.len(), 2);
-    a.update(TAB_SLEEP_MS);
     assert_eq!(a.engine.live, HashSet::from([second]));
     let t = a.tabs.by_id(first).unwrap();
     assert_eq!(t.status, Status::Paused);
@@ -97,7 +93,7 @@ fn idle_views_sleep_but_the_active_page_and_its_metadata_survive() {
     assert_eq!(a.tabs.by_id(first).unwrap().label(), "One");
     a.act(A::Deck);
     a.center(0);
-    a.update(TAB_SLEEP_MS * 2);
+    a.update(60_000);
     ui.draw(&mut a, &mut c);
     assert_ne!(c.get(218, 522), 0xff445566, "expired thumbnail");
     assert_eq!(loads(&a), 2, "previewing a tab must never trigger a reload");
@@ -108,7 +104,7 @@ fn idle_views_sleep_but_the_active_page_and_its_metadata_survive() {
             .sent
             .contains(&(first, Request::Load("https://one.test/".into(), 172)))
     );
-    a.update(TAB_SLEEP_MS * 3);
+    a.update(90_000);
     assert_eq!(a.engine.live, HashSet::from([first]));
 }
 
@@ -119,8 +115,7 @@ fn memory_pressure_and_idle_time_preserve_typed_input_after_blur() {
     a.receive(id, Message::Keyboard(true));
     a.key(Key::Char('a'));
     a.receive(id, Message::Keyboard(false));
-    open(&mut a, "two.test");
-    a.update(TAB_SLEEP_MS + 100);
+    a.update(30_000 + 100);
     a.low_memory();
     a.focus_changed(false);
     a.focus_changed(true);
@@ -144,7 +139,7 @@ fn sleeping_a_stopped_or_failed_page_requires_an_explicit_retry() {
             a.receive(id, Message::Error("Offline"));
         }
         open(&mut a, "next.test");
-        a.update(TAB_SLEEP_MS + 1);
+        a.update(30_000 + 1);
         assert!(!a.engine.live.contains(&id));
         a.act(A::Pick(id));
         assert_eq!(a.tabs.current().unwrap().status, state);
@@ -161,7 +156,7 @@ fn an_autofocused_field_alone_does_not_keep_a_tab_alive() {
     let id = open(&mut a, "first.test");
     a.receive(id, Message::Keyboard(true));
     let selected = open(&mut a, "next.test");
-    a.update(TAB_SLEEP_MS);
+    a.update(30_000);
     assert_eq!(a.engine.live, HashSet::from([selected]));
     assert_eq!(a.tabs.by_id(id).unwrap().status, Status::Paused);
 }
@@ -184,9 +179,8 @@ fn pressure_releases_an_unedited_background_immediately() {
 }
 
 #[test]
-fn a_tight_pool_releases_the_old_view_before_creating_the_next_one() {
+fn the_browser_releases_the_old_view_before_creating_the_next_one() {
     let mut a = blank();
-    a.engine.tight_pool = true;
     let first = open(&mut a, "first.test");
     a.receive(first, Message::Scroll(615));
     let second = open(&mut a, "second.test");
@@ -204,9 +198,8 @@ fn a_tight_pool_releases_the_old_view_before_creating_the_next_one() {
 }
 
 #[test]
-fn a_full_deck_on_a_tight_device_keeps_one_document_and_all_reading_positions() {
+fn a_full_deck_keeps_one_document_and_all_reading_positions() {
     let mut a = blank();
-    a.engine.tight_pool = true;
     let mut ids = Vec::new();
     for i in 0..TAB_LIMIT {
         let url = format!("https://example.test/story-{i}");
@@ -237,16 +230,15 @@ fn a_full_deck_on_a_tight_device_keeps_one_document_and_all_reading_positions() 
         assert!(a.engine.sent.contains(&(id, Request::Load(url, y))));
         a.receive(id, Message::Ready);
         a.low_memory();
-        a.update(a.now + TAB_SLEEP_MS + 1);
+        a.update(a.now + 30_000 + 1);
         assert_eq!(a.live_count(), 1);
         assert_eq!(a.tabs.active(), Some(id));
     }
 }
 
 #[test]
-fn under_pressure_only_consent_can_replace_the_active_draft() {
+fn only_consent_can_replace_the_active_draft() {
     let mut a = blank();
-    a.engine.tight_pool = true;
     let first = open(&mut a, "draft.test");
     a.receive(first, Message::Keyboard(true));
     a.key(Key::Char('a'));
@@ -545,7 +537,7 @@ fn cancel_returns_to_invoking_surface_without_a_new_tab() {
 }
 
 #[test]
-fn a_preview_is_not_a_switch_and_a_switch_does_not_load() {
+fn previewing_is_free_and_selecting_reloads_once() {
     let mut a = blank();
     let t = open(&mut a, "violethue://tides");
     a.receive(t, Message::Scroll(1210));
@@ -558,9 +550,10 @@ fn a_preview_is_not_a_switch_and_a_switch_does_not_load() {
     assert_eq!(a.tabs.active(), Some(c));
     a.act(A::Edit);
     a.key(Key::Char('t'));
+    assert_eq!(loads(&a), 2);
     a.act(A::Pick(t));
     assert_eq!(a.tabs.current().unwrap().current().scroll, 1210);
-    assert_eq!(loads(&a), 2);
+    assert_eq!(loads(&a), 3);
     assert_eq!(a.engine.sent.last().unwrap(), &(t, Request::Focus(true)));
 }
 
@@ -624,7 +617,7 @@ fn opening_twelve_unedited_pages_releases_old_layouts_without_prompts() {
         let id = open(&mut a, &format!("{n}.org"));
         assert_eq!(a.panel, Panel::Page);
         assert_eq!(a.tabs.active(), Some(id));
-        assert_eq!(a.engine.live.len(), 2);
+        assert_eq!(a.engine.live.len(), 1);
         assert_eq!(loads(&a), n);
     }
     assert_eq!(a.tabs.all.len(), TAB_LIMIT);
@@ -634,7 +627,7 @@ fn opening_twelve_unedited_pages_releases_old_layouts_without_prompts() {
     assert_eq!(a.panel, Panel::Page);
     assert_eq!(a.tabs.active(), Some(first));
     assert_eq!(loads(&a), TAB_LIMIT + 1);
-    assert_eq!(a.engine.live.len(), 2);
+    assert_eq!(a.engine.live.len(), 1);
 }
 
 #[test]
@@ -644,7 +637,6 @@ fn an_edited_page_is_never_thumbnailed_or_released_without_consent() {
     a.receive(first, Message::Keyboard(true));
     a.key(Key::Char('a'));
     a.receive(first, Message::Keyboard(false));
-    let second = open(&mut a, "b.org");
     a.act(A::Deck);
     a.center(0);
     let mut ui = Renderer::default();
@@ -656,15 +648,14 @@ fn an_edited_page_is_never_thumbnailed_or_released_without_consent() {
     enter(&mut a, "c.org");
     assert_eq!(a.panel, Panel::Pause);
     assert_eq!(a.paused, Some(first));
-    assert_eq!(loads(&a), 2);
-    assert_eq!(a.engine.live.len(), 2);
+    assert_eq!(loads(&a), 1);
+    assert_eq!(a.engine.live, HashSet::from([first]));
     a.act(A::Dismiss);
-    assert_eq!(a.tabs.active(), Some(second));
-    assert!(a.engine.live.contains(&first));
+    assert_eq!(a.tabs.active(), Some(first));
     a.act(A::New);
     enter(&mut a, "c.org");
     a.act(A::ConfirmPause);
-    assert_eq!(a.tabs.all.len(), 3);
+    assert_eq!(a.tabs.all.len(), 2);
     assert_eq!(a.tabs.by_id(first).unwrap().status, Status::Paused);
     assert!(!a.engine.live.contains(&first));
 }
@@ -842,7 +833,6 @@ fn card_expands_from_its_painted_bounds_before_the_page_receives_input() {
 fn a_sleeping_card_keeps_its_preview_during_one_restore() {
     let mut a = blank();
     let first = open(&mut a, "one.test");
-    open(&mut a, "two.test");
     let mut ui = Renderer::default();
     let mut c = Canvas::new(720, 1600);
     a.act(A::Deck);
@@ -856,15 +846,15 @@ fn a_sleeping_card_keeps_its_preview_during_one_restore() {
     a.center(0);
     a.update(600);
     ui.draw(&mut a, &mut c);
-    assert_eq!(loads(&a), 3);
+    assert_eq!(loads(&a), 2);
     a.key(Key::Enter);
     a.engine.pending_first_paint = true;
     a.update(745);
     ui.draw(&mut a, &mut c);
     assert_eq!(a.tabs.active(), Some(first));
     assert_eq!(c.get(88, 600), 0xff445566);
-    assert_eq!(loads(&a), 4);
-    assert_eq!(a.engine.live.len(), 2);
+    assert_eq!(loads(&a), 3);
+    assert_eq!(a.engine.live.len(), 1);
     a.focus_changed(false);
     ui.draw(&mut a, &mut c);
     a.focus_changed(true);
@@ -912,6 +902,10 @@ fn controls_and_swipes_follow_rendered_geometry() {
     draw(&mut a, &mut ui, &mut frame);
     assert_eq!(a.hits.at(158, 995), A::Guide);
     let first = open(&mut a, "a.org");
+    a.act(A::Deck);
+    draw(&mut a, &mut ui, &mut frame);
+    a.act(A::New);
+    draw(&mut a, &mut ui, &mut frame);
     let second = open(&mut a, "b.org");
     draw(&mut a, &mut ui, &mut frame);
     assert_eq!(frame.get(12, TOP + 10), 0xff112233);
@@ -930,6 +924,7 @@ fn controls_and_swipes_follow_rendered_geometry() {
     a.down(285, 502, 380);
     a.up(285, 502, 400);
     assert_eq!(a.tabs.active(), Some(first));
+    a.receive(first, Message::Ready);
     draw(&mut a, &mut ui, &mut frame);
     assert_eq!(frame.get(300, 360), 0xff445566);
     assert_eq!(a.hits.at(660, 1509), A::Menu);
@@ -1058,12 +1053,12 @@ fn opening_a_failed_tab_cannot_allocate_past_the_live_view_limit() {
     open(&mut a, "second.test");
     a.act(A::Pick(failed));
     assert_eq!(a.panel, Panel::Page);
-    assert_eq!(a.engine.live.len(), 2);
+    assert!(a.engine.live.is_empty());
     assert_eq!(a.tabs.active(), Some(failed));
     a.act(A::Reload);
     assert_eq!(a.panel, Panel::Page);
     assert!(a.engine.live.contains(&failed));
-    assert_eq!(a.engine.live.len(), 2);
+    assert_eq!(a.engine.live.len(), 1);
     assert_eq!(a.tabs.active(), Some(failed));
 }
 
@@ -1131,7 +1126,6 @@ fn check_paused_thumbnail(discard: impl FnOnce(&mut App)) {
         ui.draw(a, c);
     };
     let first = open(&mut a, "one.test");
-    open(&mut a, "two.test");
     a.act(A::Deck);
     draw(&mut a, &mut ui, &mut c);
     a.act(A::New);
@@ -1176,7 +1170,7 @@ fn find_keeps_the_page_visible_but_sends_keys_only_to_the_field() {
     app.act(A::Dismiss);
     app.engine.sent.clear();
     let second = open(&mut app, "two.test");
-    assert!(app.engine.sent.contains(&(first, Request::Visible(false))));
+    assert!(!app.engine.live.contains(&first));
     assert!(app.engine.sent.contains(&(second, Request::Visible(true))));
     app.engine.sent.clear();
     app.act(A::Deck);
@@ -1455,4 +1449,76 @@ fn ad_blocking_defaults_persist_and_individual_switches_survive_pausing() {
             ..on
         })
     );
+}
+
+#[test]
+fn leaving_releases_every_document_and_restores_only_the_current_position() {
+    let mut app = blank();
+    let old = open(&mut app, "old.test");
+    let current = open(&mut app, "current.test");
+    app.receive(current, Message::Scroll(867));
+    app.focus_changed(false);
+    app.focus_changed(false);
+    app.update(100_000);
+    assert_eq!(app.live_count(), 0);
+    assert!(app.engine.live.is_empty());
+    assert_eq!(app.engine.trims, 1);
+    assert_eq!(loads(&app), 2);
+    app.focus_changed(true);
+    app.focus_changed(true);
+    assert_eq!(app.engine.live, HashSet::from([current]));
+    assert_eq!(app.tabs.by_id(old).unwrap().status, Status::Paused);
+    assert_eq!(loads(&app), 3);
+    assert!(
+        app.engine
+            .sent
+            .contains(&(current, Request::Load("https://current.test/".into(), 867)))
+    );
+}
+
+#[test]
+fn home_warns_about_drafts_and_releases_after_consent() {
+    let mut app = blank();
+    let id = open(&mut app, "form.test");
+    app.receive(id, Message::Keyboard(true));
+    app.key(Key::Char('z'));
+    app.act(A::Home);
+    assert_eq!(app.panel, Panel::Pause);
+    assert!(!app.home);
+    app.act(A::Dismiss);
+    assert_eq!(app.live_count(), 1);
+    app.act(A::Home);
+    app.act(A::ConfirmPause);
+    assert!(app.home);
+    assert_eq!(app.live_count(), 0);
+}
+
+#[test]
+fn dismiss_after_closing_active_card_restores_the_selected_neighbor_once() {
+    let mut app = blank();
+    let first = open(&mut app, "first.test");
+    let second = open(&mut app, "second.test");
+    app.act(A::Deck);
+    app.act(A::Close(second));
+    assert_eq!(app.live_count(), 0);
+    app.act(A::Dismiss);
+    assert_eq!(app.engine.live, HashSet::from([first]));
+    assert_eq!(loads(&app), 3);
+}
+
+#[test]
+fn permission_prompt_keeps_an_inflight_request_but_home_releases_it() {
+    let mut a = blank();
+    enter(&mut a, "first.test");
+    let id = a.tabs.active().unwrap();
+    a.focus_lost(true);
+    assert!(!a.focused);
+    a.focus_changed(true);
+    assert_eq!(loads(&a), 1);
+    assert_eq!(a.engine.live, HashSet::from([id]));
+    a.focus_lost(true);
+    a.focus_changed(false);
+    assert_eq!(a.live_count(), 0);
+    a.focus_changed(true);
+    assert_eq!(loads(&a), 2);
 }

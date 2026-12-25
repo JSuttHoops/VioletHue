@@ -12,7 +12,6 @@ use crate::profile::{Pin, Profile};
 use crate::tabs::{Id, Status, TAB_LIMIT, Tabs};
 use crate::web::{Engine, Message, Request};
 use engine::violet::Rect;
-use std::collections::HashSet;
 
 pub const W: i32 = 720;
 pub const H: i32 = 1600;
@@ -23,7 +22,6 @@ pub const EDIT_BOTTOM: i32 = 940;
 pub const PAGE_H: i32 = BOTTOM - TOP;
 pub const CARD_STEP: i32 = 422;
 pub const LONG_LOAD_MS: u64 = 8_000;
-pub const TAB_SLEEP_MS: u64 = 30_000;
 const BLINK_MS: u64 = 540;
 pub(crate) const BLOOM_MS: u64 = 900;
 
@@ -168,8 +166,7 @@ enum Pending {
     New(String, bool),
     Offline(String),
     Restore(Id, bool),
-    Replace(Id, String),
-    Traverse(Id, i32),
+    Home,
 }
 
 pub struct Browser<E: Engine> {
@@ -214,7 +211,7 @@ pub struct Browser<E: Engine> {
     saved_editor: Option<Editor>,
     pending: Option<Pending>,
     inspecting: Option<(Id, u64)>,
-    live: HashSet<Id>,
+    live: Option<Id>,
     press: Option<Press>,
     focus: Option<(Id, i32)>,
     visible: Option<Id>,
@@ -271,7 +268,7 @@ impl<E: Engine> Browser<E> {
             inspecting: None,
             #[cfg(feature = "media")]
             player: None,
-            live: HashSet::new(),
+            live: None,
             press: None,
             focus: None,
             visible: None,
@@ -372,11 +369,10 @@ impl<E: Engine> Browser<E> {
     }
     /// Focus does not move with the deck cursor. Only selecting commits it.
     fn sync_focus(&mut self) {
-        self.track_background_tabs();
         // A page is still visible under a search or Find sheet. Background
         // tabs and the deck only need their last frame.
         let visible = self.tabs.active().filter(|id| {
-            self.live.contains(id)
+            self.live == Some(*id)
                 && self.focused
                 && !matches!(self.panel, Panel::Deck | Panel::Tabs)
         });
@@ -392,7 +388,7 @@ impl<E: Engine> Browser<E> {
         let desired = self
             .tabs
             .active()
-            .filter(|id| self.live.contains(id) && self.focused && self.panel == Panel::Page)
+            .filter(|id| self.live == Some(*id) && self.focused && self.panel == Panel::Page)
             .map(|id| (id, self.viewport().height()));
         if desired == self.focus {
             return;
@@ -411,8 +407,25 @@ impl<E: Engine> Browser<E> {
         self.focus = desired;
     }
     pub fn focus_changed(&mut self, on: bool) {
-        self.focused = on;
         if !on {
+            self.focus_lost(false);
+        } else if !self.focused {
+            self.focused = true;
+            self.home = false;
+            if let Some(tab) = self.tabs.current()
+                && tab.status == Status::Paused
+            {
+                self.switch(tab.id);
+            } else {
+                self.sync_focus();
+            }
+            self.dirty = true;
+        }
+    }
+
+    pub fn focus_lost(&mut self, covered: bool) {
+        let had_focus = std::mem::take(&mut self.focused);
+        if had_focus {
             #[cfg(feature = "media")]
             {
                 self.player = None;
@@ -428,13 +441,19 @@ impl<E: Engine> Browser<E> {
             self.toast = None;
             self.change(Panel::Page);
             self.invalidate_previews = true;
-            self.sleep_inactive(true);
-            self.engine.trim();
-        } else {
-            self.home = false;
-            self.sync_focus();
-            self.dirty = true;
         }
+        // A VioletOS permission prompt can cover a pending network request.
+        // Cancelling and restarting it on approval would issue it twice.
+        // If the app then actually leaves the foreground, unload it as usual.
+        if !covered
+            && let Some(id) = self.live
+            && !self.tabs.by_id(id).is_some_and(|tab| tab.protected_input)
+        {
+            self.pause_view(id);
+        } else if !had_focus {
+            return;
+        }
+        self.engine.trim();
     }
     pub fn low_memory(&mut self) {
         if self.expanding_tab() {
@@ -445,13 +464,12 @@ impl<E: Engine> Browser<E> {
             self.player = None;
         }
         self.invalidate_previews = true;
-        self.sleep_inactive(true);
         self.engine.trim();
         self.dirty = true;
     }
     fn send(&mut self, r: Request) {
         if let Some(id) = self.tabs.active()
-            && self.live.contains(&id)
+            && self.live == Some(id)
         {
             if matches!(r, Request::Text(_) | Request::Key(1))
                 && let Some(tab) = self.tabs.by_id_mut(id)
@@ -463,7 +481,7 @@ impl<E: Engine> Browser<E> {
         }
     }
     pub fn receive(&mut self, id: Id, msg: Message) {
-        if !self.live.contains(&id) {
+        if self.live != Some(id) {
             return;
         }
         let active = self.on_target(id);
@@ -589,7 +607,6 @@ impl<E: Engine> Browser<E> {
         #[cfg(feature = "media")]
         if let Some(player) = self.player.as_mut() {
             self.dirty |= player.update();
-            self.sleep_inactive(false);
             return;
         }
         let mut inbox = std::mem::take(&mut self.inbox);
@@ -603,7 +620,6 @@ impl<E: Engine> Browser<E> {
             self.receive(id, msg);
         }
         self.inbox = inbox;
-        self.sleep_inactive(false);
         if self.sheet.moving(before)
             || self.slide.moving(before)
             || self.download_slide.moving(before)
@@ -696,7 +712,7 @@ impl<E: Engine> Browser<E> {
         self.tabs.current().is_some_and(|t| t.loading())
     }
     pub fn live_count(&self) -> usize {
-        self.live.len()
+        usize::from(self.live.is_some())
     }
     fn blinking(&self) -> bool {
         matches!(self.panel, Panel::Search | Panel::Find | Panel::Instance)

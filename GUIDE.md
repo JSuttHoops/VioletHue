@@ -88,7 +88,7 @@ The decoder accepts 8-bit 4:2:0 video up to 983,040 source pixels, including 720
 
 See the [ARM64 memory report](MEMORY.md) for the public page comparisons, including the display surface and the twelve-tab workload.
 
-[Navigation](src/browser/navigation.rs) keeps at most 12 tab records, each with at most 64 history entries. Two tabs can have live views. A hidden, unedited view sleeps after 30 seconds, or sooner under memory pressure, on focus loss or when another view needs its slot. A form with detected keyboard edits stays live until the user agrees to release it. The app can still be terminated by the OS.
+[Navigation](src/browser/navigation.rs) keeps at most 12 tab records, each with at most 64 history entries. The [single page slot](src/browser/sleep.rs) is shared by both engines. Switching tabs releases the current view before creating the next. Going Home or losing focus releases unedited pages and clears the image and preview caches. The browser asks before releasing an edited form on an explicit switch or Home action. An external focus change preserves that form. A network permission prompt keeps an in-flight request while VioletOS still reports the app in front. VioletOS can still terminate the app.
 
 A sleeping tab keeps its title, address, navigation record and offsets. The [deck](src/ui/deck.rs) never wakes a tab to draw it. Selecting it reloads it. Large previews exist only while the deck is visible. At most three smaller previews live briefly after switching. Fields with edits are excluded from previews. Focus loss and memory pressure clear the preview cache.
 

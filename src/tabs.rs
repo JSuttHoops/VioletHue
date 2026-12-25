@@ -49,7 +49,6 @@ pub struct Tab {
     at: usize,
     /// Keyboard focus can be lost without saving what the person typed.
     pub(crate) protected_input: bool,
-    pub(crate) hidden_since: Option<u64>,
     pub find: Option<(usize, usize)>,
     pub icon: Option<Vec<u32>>,
     pub history_flags: Option<u32>,
@@ -66,7 +65,6 @@ impl Tab {
             history: vec![Entry::new(url)],
             at: 0,
             protected_input: false,
-            hidden_since: None,
             find: None,
             icon: None,
             history_flags: None,
@@ -288,16 +286,6 @@ impl Tabs {
             .max_by_key(|t| t.recent)
             .map(|t| t.id)
     }
-    pub fn pause_candidate(&self, live: &HashSet<Id>, limit: usize) -> Option<Id> {
-        if live.len() < limit {
-            return None;
-        }
-        self.all
-            .iter()
-            .filter(|t| live.contains(&t.id))
-            .min_by_key(|t| t.recent)
-            .map(|t| t.id)
-    }
     pub fn suggestions(&self, q: &str, pins: &[Pin]) -> Vec<Suggestion> {
         let q = q.trim().to_lowercase();
         // Rank borrowed fields. Only the three or four visible suggestions
@@ -382,13 +370,10 @@ mod tests {
     fn closing_active_prefers_last_visited_and_ids_do_not_recycle() {
         let mut t = Tabs::default();
         let a = add(&mut t, "a.test", "A");
-        let b = add(&mut t, "b.test", "B");
+        add(&mut t, "b.test", "B");
         let c = add(&mut t, "c.test", "C");
         t.select(a);
         t.select(c);
-        assert_eq!(t.pause_candidate(&HashSet::from([a, b, c]), 3), Some(b));
-        assert_eq!(t.pause_candidate(&HashSet::from([a, c]), 2), Some(a));
-        assert_eq!(t.pause_candidate(&HashSet::new(), 2), None);
         t.close(c, 5);
         assert_eq!(t.active(), Some(a));
         assert_eq!(t.closed, Some(("https://c.test".into(), 5 + UNDO_MS)));
@@ -441,14 +426,8 @@ mod tests {
         assert_eq!(t.history.len(), HISTORY_LIMIT);
     }
     #[test]
-    fn cap_requires_consent() {
+    fn tab_limit_rejects_another_record() {
         let mut t = Tabs::default();
-        let a = add(&mut t, "a.test", "A");
-        assert_eq!(t.pause_candidate(&HashSet::from([a]), 2), None);
-        let b = add(&mut t, "b.test", "B");
-        assert_eq!(t.pause_candidate(&HashSet::from([a, b]), 2), Some(a));
-        t.by_id_mut(a).unwrap().status = Status::Paused;
-        assert_eq!(t.pause_candidate(&HashSet::from([b]), 2), None);
         while t.all.len() < TAB_LIMIT {
             add(&mut t, "c.test", "C");
         }

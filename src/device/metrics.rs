@@ -109,15 +109,10 @@ impl Samples {
             (Panel::Page, Some(Status::Ready)) if app.tabs.all.len() == 1 => (4, "page"),
             (Panel::Deck, _) => (8, "deck"),
             (Panel::Page, Some(Status::Ready)) if app.tabs.all.len() == TAB_LIMIT => {
-                if app.live_count() == 1 {
-                    (512, "idle-deck")
-                } else {
-                    (256, "full-deck")
-                }
+                (256, "full-deck")
             }
-            (Panel::Page, Some(Status::Ready)) if app.live_count() == 1 => (64, "sleeping"),
-            (Panel::Page, Some(Status::Ready)) if self.seen & 64 != 0 => (128, "resumed"),
-            (Panel::Page, Some(Status::Ready)) => (16, "multiple"),
+            (Panel::Page, Some(Status::Ready)) if app.tabs.index() == 0 => (128, "resumed"),
+            (Panel::Page, Some(Status::Ready)) => (64, "sleeping"),
             (Panel::Pause, _) => (32, "pause"),
             _ => return,
         };
@@ -125,6 +120,16 @@ impl Samples {
             return;
         }
         self.seen |= tag;
+        self.sample(app, name);
+    }
+
+    pub fn background<E: Engine>(&self, app: &Browser<E>) {
+        if self.seen != u16::MAX && !app.focused {
+            self.sample(app, "background");
+        }
+    }
+
+    fn sample<E: Engine>(&self, app: &Browser<E>, name: &str) {
         let report = violet::sys("memory");
         let value = |key: &str| {
             report

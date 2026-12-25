@@ -137,16 +137,6 @@ fn can_share_ui_fonts(doc: &dom::Document) -> bool {
         _ => true,
     })
 }
-#[cfg(any(test, violet_guest))]
-fn low_memory(report: &str) -> bool {
-    report.split_whitespace().any(|item| {
-        matches!(item, "pressure=low" | "pressure=critical")
-            || item
-                .strip_prefix("free=")
-                .and_then(|n| n.parse::<usize>().ok())
-                .is_some_and(|kb| kb < 16 * 1024)
-    })
-}
 type Pictures = BTreeMap<String, image::DecodedImage>;
 
 enum Delivery {
@@ -723,7 +713,7 @@ impl Engine for Portable {
     }
     #[cfg(feature = "full")]
     fn create_script(&mut self, id: Id, h: i32) -> bool {
-        self.scripts.open(id, h)
+        self.views.is_empty() && self.scripts.open(id, h)
     }
     #[cfg(feature = "full")]
     fn pause(&mut self, id: Id) {
@@ -738,17 +728,7 @@ impl Engine for Portable {
     } else {
         "Violet parser · No JavaScript"
     };
-    const LIMIT: usize = 2;
     const OPAQUE_FRAME: bool = true;
-    fn needs_single_view(&self) -> bool {
-        #[cfg(violet_guest)]
-        {
-            let report = engine::violet::sys("memory");
-            return low_memory(&report);
-        }
-        #[cfg(not(violet_guest))]
-        false
-    }
     const CAN_FIND: bool = true;
     const CAN_ZOOM: bool = cfg!(feature = "full");
     fn reader_available(&self, id: Id) -> bool {
@@ -796,7 +776,11 @@ impl Engine for Portable {
         Some(view.scroll(y))
     }
     fn create(&mut self, id: Id, height: i32) -> bool {
-        if self.views.len() >= Self::LIMIT {
+        #[cfg(feature = "full")]
+        if self.scripts.has_view() {
+            return false;
+        }
+        if !self.views.is_empty() {
             return false;
         }
         self.views.insert(
@@ -988,7 +972,11 @@ impl Engine for Portable {
     fn close(&mut self, id: Id) {
         #[cfg(feature = "full")]
         self.scripts.remove(id, false);
-        self.views.remove(&id);
+        if self.views.remove(&id).is_some() {
+            // The last layout may already be waiting on this queue. Disconnect
+            // its producers so late deliveries cannot sit in a suspended app.
+            (self.tx, self.rx) = mpsc::sync_channel(3);
+        }
         self.queue.retain(|(key, _)| *key != id);
     }
     fn trim(&mut self) {
@@ -1085,14 +1073,6 @@ fn form_action(v: &Document, index: usize) -> Message {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn conserve_memory_under_runtime_pressure() {
-        assert!(low_memory("free=16383 apps=8"));
-        assert!(!low_memory("free=16384 heap_free=10"));
-        assert!(low_memory("free=50000 pressure=low"));
-        assert!(low_memory("pressure=critical"));
-        assert!(!low_memory(""));
-    }
     #[test]
     fn reuse_fonts_only_when_the_entire_article_fits() {
         engine::register_names();

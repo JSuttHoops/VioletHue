@@ -117,3 +117,27 @@ fn unsupported_host_preserves_lightweight_browsing() {
     assert!(matches!(app.engine.scripts(), ScriptState::Failed(_)));
     assert_eq!(app.tabs.current().unwrap().status, Status::Ready);
 }
+
+#[test]
+fn pending_script_and_lightweight_pages_never_coexist_even_on_restore() {
+    let mut app = pending_script();
+    let script = app.tabs.active().unwrap();
+    assert!(!app.engine.create(99, PAGE_H));
+    app.act(Action::New);
+    enter(&mut app, "violethue://guide");
+    let lite = app.tabs.active().unwrap();
+    assert_ne!(lite, script);
+    assert_eq!(app.tabs.by_id(script).unwrap().status, Status::Paused);
+    assert!(!app.engine.create_script(script, PAGE_H));
+    app.act(Action::Pick(script));
+    assert_eq!(app.tabs.by_id(lite).unwrap().status, Status::Paused);
+    assert_eq!(app.live_count(), 1);
+    app.focus_changed(false);
+    assert_eq!(app.live_count(), 0);
+    assert!(app.engine.create(99, PAGE_H));
+    app.engine.close(99);
+    app.focus_changed(true);
+    assert_eq!(app.live_count(), 1);
+    assert!(app.tabs.current().unwrap().script);
+    assert!(!app.engine.create(99, PAGE_H));
+}

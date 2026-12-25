@@ -72,7 +72,6 @@ pub enum Message {
 
 pub trait Engine {
     const NAME: &'static str;
-    const LIMIT: usize;
     const CAN_FIND: bool;
     const CAN_ZOOM: bool;
     const FULL: bool = false;
@@ -93,10 +92,6 @@ pub trait Engine {
     }
     /// A successful paint replaces every pixel of the viewport.
     const OPAQUE_FRAME: bool = false;
-    /// Check the shared app pool only on a request for another live view.
-    fn needs_single_view(&self) -> bool {
-        false
-    }
     fn reader_available(&self, _id: Id) -> bool {
         false
     }

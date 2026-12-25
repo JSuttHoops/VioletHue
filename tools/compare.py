@@ -47,9 +47,9 @@ SECOND_HTML = b"""<!doctype html><meta charset=utf-8><title>Low tide</title>
 
 
 @contextmanager
-def article(relay, stress=False):
+def article(relay, stress=False, reload_on_return=False):
     """Route only this fixture on this guest. Do not touch system DNS."""
-    paths = ["/", "/two"]
+    paths = ["/", "/", "/two"] if reload_on_return else ["/", "/two"]
     if stress:
         paths += ["/", "/two"] + [f"/{n}" for n in range(3, TAB_LIMIT + 1)]
     requests = []
@@ -247,7 +247,8 @@ def launch_and_submit(link, app, url=URL):
 def benchmark(link, app, setup=False, resume=False, stress=False):
     guest = link.guest
     observe = check_prompt(link, app, setup)
-    with article(guest.network, stress) as requests:
+    reload_on_return = resume and app == APP
+    with article(guest.network, stress, reload_on_return) as requests:
         start, frame, edit, submit = launch_and_submit(link, app)
         im = await_frame(guest, is_article, 36, observe)
         paint = time.monotonic()
@@ -274,10 +275,16 @@ def benchmark(link, app, setup=False, resume=False, stress=False):
             again = time.monotonic()
             link.command(5, app)
             wait_foreground(link, app, first_frame=False)
-            im = await_frame(guest, is_article, 15)
+
+            def restored(image):
+                return is_article(image) and len(requests) == 1 + int(reload_on_return)
+
+            im = await_frame(guest, restored, 20)
             row["resume_s"] = time.monotonic() - again
-            if link.command(2)["fgPid"] != pid or len(requests) != 1:
-                raise RuntimeError("Page or process restarted")
+            if link.command(2)["fgPid"] != pid:
+                raise RuntimeError("Process restarted")
+            if reload_on_return and requests[1] < again:
+                raise RuntimeError("Page loaded while in the background")
             row["froze"] = f"lifecycle: froze {app} (pid {pid})" in guest.guest_log()
         x, y = next_link(im)
         wait_foreground(link, app, first_frame=False)
@@ -287,7 +294,10 @@ def benchmark(link, app, setup=False, resume=False, stress=False):
             guest, lambda im: is_article(im, SECOND_PAPER), 36, observe
         )
         end = time.monotonic()
-        if len(requests) != 2 or not tapped <= requests[-1] <= end:
+        if (
+            len(requests) != 2 + int(reload_on_return)
+            or not tapped <= requests[-1] <= end
+        ):
             raise RuntimeError("Expected one new link request")
         row["link_to_text_s"] = end - tapped
         second.save(RESULTS / f"{app}-next.png")
@@ -303,7 +313,7 @@ def benchmark(link, app, setup=False, resume=False, stress=False):
 
 
 def check_sleep(link, observe, requests):
-    """Observe two live layouts, one sleeping record, then a real reload."""
+    """Observe one live layout, a sleeping record, then a real reload."""
     from emulator_keyboard import KEYS
 
     guest = link.guest
@@ -341,9 +351,7 @@ def check_sleep(link, observe, requests):
 
     new_reader(URL)
     await_frame(guest, is_article, 30, observe)
-    sample("multiple", 2, 8)
-    print("Checking automatic tab release", flush=True)
-    sample("sleeping", 1, 55)
+    sample("sleeping", 1, 8)
     if len(requests) != 3:
         raise RuntimeError("An inactive tab made a request")
     deck()
@@ -356,7 +364,7 @@ def check_sleep(link, observe, requests):
     start = time.monotonic()
     tap(300, 600)
     restored = await_frame(guest, lambda im: is_article(im, SECOND_PAPER), 30, observe)
-    sample("resumed", 2, 8)
+    sample("resumed", 1, 8)
     if len(requests) != 4 or requests[3] < start:
         raise RuntimeError("Expected exactly one request on resume")
     restored.save(RESULTS / "resumed-tab.png")
@@ -371,13 +379,12 @@ def check_sleep(link, observe, requests):
         if len(requests) != n + 2 or requests[-1] < start:
             raise RuntimeError(f"Expected one navigation for tab {n}")
         print(f"Opened reading tab {n}", flush=True)
-    sample("full-deck", 2, 8, TAB_LIMIT)
-    sample("idle-deck", 1, 55, TAB_LIMIT)
+    sample("full-deck", 1, 8, TAB_LIMIT)
     deck()
     guest.frame()[1].save(RESULTS / "twelve-tabs.png")
     if len(requests) != TAB_LIMIT + 2:
         raise RuntimeError("A preview or idle tab fetched a document")
-    print("PASS: twelve tabs, two live layouts, one after idle", flush=True)
+    print("PASS: twelve tabs, one live layout", flush=True)
 
 
 def run(app, setup, resume, stress=False):
@@ -422,7 +429,7 @@ def main():
     cli.add_argument(
         "--stress",
         action="store_true",
-        help="Test VioletHue idle release, restore, and twelve tabs without loading their previews",
+        help="Test immediate tab release, restore, and twelve tabs without loading their previews",
     )
     options = cli.parse_args()
     if options.stress and (

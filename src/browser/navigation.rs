@@ -6,7 +6,9 @@ impl<E: Engine> Browser<E> {
         E::CAN_ZOOM && (!E::FULL || self.tabs.current().is_some_and(|t| t.script))
     }
     pub(super) fn detach_view(&mut self, id: Id) {
-        self.live.remove(&id);
+        if self.live == Some(id) {
+            self.live = None;
+        }
         if self.visible == Some(id) {
             self.visible = None;
         }
@@ -19,6 +21,7 @@ impl<E: Engine> Browser<E> {
         self.engine.close(id);
     }
     fn open_view(&mut self, id: Id) {
+        debug_assert!(self.focused && self.live.is_none() && self.tabs.active() == Some(id));
         let Some(t) = self.tabs.by_id_mut(id) else {
             return;
         };
@@ -38,7 +41,7 @@ impl<E: Engine> Browser<E> {
             self.dirty = true;
             return;
         }
-        self.live.insert(id);
+        self.live = Some(id);
         if let Some(t) = self.tabs.by_id(id) {
             self.engine
                 .set_lightweight(id, t.lightweight || t.current().reader_scroll.is_some());
@@ -64,7 +67,7 @@ impl<E: Engine> Browser<E> {
         self.sync_focus();
     }
     // Upgrade the committed destination in place. Keep the original tab,
-    // history, and deck position, even when the engine slot needs a prompt.
+    // history, and deck position when changing engines.
     pub(super) fn use_scripts(&mut self, id: Id, location: String) {
         if !E::FULL || self.engine.scripts() != crate::web::ScriptState::Ready {
             return;
@@ -81,62 +84,11 @@ impl<E: Engine> Browser<E> {
         tab.redirect(url);
         tab.script = true;
         self.pause_view(id);
-        if self.tabs.active() == Some(id) && self.require_space(Pending::Restore(id, false)) {
+        if self.tabs.active() == Some(id) {
             self.open_view(id);
         }
     }
 
-    fn require_space(&mut self, pending: Pending) -> bool {
-        if self.live.is_empty() {
-            return true;
-        }
-        let wants_script = match &pending {
-            Pending::New(_, script) => *script,
-            Pending::Restore(id, _) | Pending::Traverse(id, _) | Pending::Replace(id, _) => {
-                self.tabs.by_id(*id).is_some_and(|t| t.script)
-            }
-            Pending::Offline(_) => false,
-        };
-        let candidate = if self.engine.needs_single_view() {
-            // Do not open a document into an already tight pool. Ask before
-            // discarding input, even when the protected view is still active.
-            let protected = self
-                .tabs
-                .all
-                .iter()
-                .find(|t| self.live.contains(&t.id) && t.protected_input)
-                .map(|t| t.id);
-            if protected.is_none() {
-                while let Some(id) = self.live.iter().copied().next() {
-                    self.pause_view(id);
-                }
-            }
-            protected
-        } else {
-            // Only one live WebContent document, even when the portable
-            // engine has a spare slot. Keep the normal edited-form prompt.
-            self.tabs
-                .all
-                .iter()
-                .find(|t| wants_script && t.script && self.live.contains(&t.id))
-                .map(|t| t.id)
-                .or_else(|| self.tabs.pause_candidate(&self.live, E::LIMIT))
-        };
-        if let Some(id) = candidate {
-            // A static page without user edits can always be reconstructed
-            // from its history and scroll offset. Keep typing uninterrupted.
-            if self.tabs.by_id(id).is_some_and(|tab| !tab.protected_input) {
-                self.pause_view(id);
-                return true;
-            }
-            self.paused = Some(id);
-            self.pending = Some(pending);
-            self.change(Panel::Pause);
-            false
-        } else {
-            true
-        }
-    }
     pub(super) fn open_pin(&mut self, url: String) {
         let Some(pin) = self.prefs.pins.iter().find(|p| p.url == url) else {
             self.alert("Pin removed");
@@ -156,7 +108,7 @@ impl<E: Engine> Browser<E> {
                 self.alert("Close a tab to open another");
                 return;
             }
-            if !self.require_space(Pending::Offline(url.clone())) {
+            if !self.release_page(Pending::Offline(url.clone())) {
                 return;
             }
             if let Some(id) = self.tabs.create(url, self.now) {
@@ -196,7 +148,7 @@ impl<E: Engine> Browser<E> {
                 self.alert("Close a tab to open another");
                 return;
             }
-            if !self.require_space(Pending::New(url.clone(), script)) {
+            if !self.release_page(Pending::New(url.clone(), script)) {
                 return;
             }
             let Some(id) = self.tabs.create(url, self.now) else {
@@ -206,9 +158,6 @@ impl<E: Engine> Browser<E> {
             self.change(Panel::Page);
             self.open_view(id);
         } else if let Some(id) = self.tabs.active() {
-            if !self.live.contains(&id) && !self.require_space(Pending::Replace(id, url.clone())) {
-                return;
-            }
             self.change(Panel::Page);
             let tab = self.tabs.current_mut().unwrap();
             if tab.status == Status::Ready
@@ -220,7 +169,7 @@ impl<E: Engine> Browser<E> {
                 tab.find = None;
             } else {
                 tab.navigate(url.clone(), self.now);
-                if self.live.contains(&id) {
+                if self.live == Some(id) {
                     self.engine.set_lightweight(id, tab.lightweight);
                     self.send(Request::Load(url, 0));
                 } else {
@@ -240,9 +189,9 @@ impl<E: Engine> Browser<E> {
             return;
         };
         // Returning to a stopped or failed page must not start a request.
-        let load = !self.live.contains(&id)
+        let load = self.live != Some(id)
             && (retry || !matches!(tab.status, Status::Stopped | Status::Failed(_)));
-        if load && !self.require_space(Pending::Restore(id, retry)) {
+        if self.live != Some(id) && !self.release_page(Pending::Restore(id, retry)) {
             return;
         }
         self.tabs.select(id);
@@ -259,9 +208,6 @@ impl<E: Engine> Browser<E> {
             .current()
             .is_some_and(|t| (d == -1 && t.back()) || (d == 1 && t.forward()))
         {
-            return;
-        }
-        if !self.live.contains(&id) && !self.require_space(Pending::Traverse(id, d)) {
             return;
         }
         if let Some(tab) = self.tabs.current_mut()
@@ -288,7 +234,7 @@ impl<E: Engine> Browser<E> {
             if offline || fallback {
                 self.discard(id);
             }
-            if self.live.contains(&id) {
+            if self.live == Some(id) {
                 self.send(r);
             } else {
                 self.open_view(id);

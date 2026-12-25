@@ -239,7 +239,6 @@ fn reader_presets_reflow_locally_and_restore_the_exact_web_page() {
 
 #[test]
 fn reader_keeps_both_offsets_across_navigation_and_sleep() {
-    use violethue::browser::TAB_SLEEP_MS;
     let mut app = start();
     visit(&mut app, "violethue://coast");
     settle(&mut app);
@@ -273,7 +272,6 @@ fn reader_keeps_both_offsets_across_navigation_and_sleep() {
     app.act(A::New);
     visit(&mut app, "violethue://tides");
     settle(&mut app);
-    app.update(app.now + TAB_SLEEP_MS + 1);
     assert_eq!(app.tabs.by_id(id).unwrap().status, Status::Paused);
     app.act(A::Pick(id));
     settle(&mut app);

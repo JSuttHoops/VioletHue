@@ -39,18 +39,18 @@ The [standard release](https://github.com/JSuttHoops/VioletHue/releases/latest) 
 
 ## Tabs
 
-You can keep 12 tabs open. At most two keep a live page in memory, including at most one JavaScript tab. If VioletHue detects edits in a form, it asks before putting that tab to sleep.
+Keep up to 12 tabs open. **Only the selected tab has a live page.** Switching tabs releases the previous page immediately. Tap its card to reload it at the saved position. Looking through the cards makes no requests.
+
+Going Home stops playback, clears previews and releases the page. Returning reloads the selected tab. Online pages may need a connection. VioletHue asks before discarding a detected form edit when you switch tabs or choose Home in the browser. A system interruption keeps an edited page so you can finish typing. [See the emulator memory readings](MEMORY.md#one-live-page).
 
 ```mermaid
 flowchart LR
-    A[Active] -->|Switch tabs| B[Background]
-    B -->|Return| A
-    B -->|30 seconds idle or sooner| C[Sleeping]
-    C -->|Select to reload| A
+    A[Active page] -->|Switch tabs or go Home| B[Saved tab]
+    B -->|Select or return| A
     classDef current fill:#6b40dc,color:#ffffff,stroke:#5931c8
     classDef other fill:#faf9fc,color:#1b1922,stroke:#635f70
     class A current
-    class B,C other
+    class B other
 ```
 
 ## Try VioletHue
