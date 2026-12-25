@@ -33,7 +33,6 @@ image-webp = "0.2"
 miniz_oxide = "0.8"
 resvg = { version = "0.47", default-features = false }
 
-[target.aarch64-unknown-linux-musl.dependencies]
 libc = "0.2"
 
 [profile.release]

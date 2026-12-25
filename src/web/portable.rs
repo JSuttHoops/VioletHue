@@ -4,6 +4,7 @@ mod codecs;
 mod images;
 mod menus;
 mod mobile;
+mod passwords;
 mod reader;
 #[cfg(feature = "full")]
 mod scripting;
@@ -35,6 +36,7 @@ use std::{
 
 fn local_html(page: &str) -> Option<&'static str> {
     Some(match page {
+        "passwords" => include_str!("../../pages/passwords.html"),
         "guide" => include_str!("../../pages/guide.html"),
         "coast" => include_str!("../../pages/coast.html"),
         "tides" => include_str!("../../pages/tides.html"),
@@ -164,9 +166,17 @@ enum Work {
     Idle,
     Waiting { refresh: bool, automatic: bool },
     Running,
+    Images,
+}
+impl Work {
+    fn interactive(self) -> bool {
+        matches!(self, Self::Idle | Self::Images)
+    }
 }
 
 struct Document {
+    post: Option<passwords::Post>,
+    proposal: Option<(super::LoginTarget, crate::credentials::Login)>,
     lightweight: bool,
     menus: Vec<super::SiteLinks>,
     url: String,
@@ -186,6 +196,7 @@ struct Document {
 }
 impl Drop for Document {
     fn drop(&mut self) {
+        self.clear_secrets();
         self.job.store(0, Ordering::Relaxed);
     }
 }
@@ -320,6 +331,7 @@ pub(super) fn extract_script_article(
 }
 
 fn read(
+    post: Option<passwords::Post>,
     url: &str,
     job: &Arc<AtomicU64>,
     n: u64,
@@ -336,26 +348,36 @@ fn read(
         )
     } else {
         let base = native::Url::parse(url).ok_or("Check this address")?;
-        let response = net::load_for_sites(
-            allowed,
-            policy,
-            &base,
-            ResourceKind::Html,
-            !refresh,
-            None,
-            Some(job),
-            n,
-        )
-        .map_err(|error| {
-            if error
-                .get_ref()
-                .is_some_and(|inner| inner.is::<shield::Blocked>())
-            {
-                shield::BLOCK_MESSAGE
-            } else {
-                "Couldn’t reach this site"
+        let response = if let Some(post) = post {
+            let target = native::Url::parse(&post.url).ok_or("Invalid form")?;
+            let result = net::post_form(&target, &post.fields, Some(job), n)
+                .map_err(|_| "Sign-in request failed")?;
+            if !(200..300).contains(&result.page.status) || !result.page.url.same_origin(&base) {
+                return Err("Sign-in response unavailable");
             }
-        })?;
+            result
+        } else {
+            net::load_for_sites(
+                allowed,
+                policy,
+                &base,
+                ResourceKind::Html,
+                !refresh,
+                None,
+                Some(job),
+                n,
+            )
+            .map_err(|error| {
+                if error
+                    .get_ref()
+                    .is_some_and(|inner| inner.is::<shield::Blocked>())
+                {
+                    shield::BLOCK_MESSAGE
+                } else {
+                    "Couldn’t reach this site"
+                }
+            })?
+        };
         let page = response.page;
         if response.downgraded {
             return Err("Redirected to unencrypted HTTP");
@@ -565,6 +587,7 @@ impl Portable {
         self.serial += 1;
         let seq = self.serial;
         view.job.store(seq, Ordering::Relaxed);
+        view.clear_secrets();
         view.work = Work::Waiting {
             refresh,
             automatic: ready && !view.lightweight,
@@ -599,6 +622,13 @@ impl Portable {
                 let Some(slot) = self.page_slots.claim() else {
                     return;
                 };
+                let post = view.post.take();
+                // A POST replaces the current document, including any image
+                // requests still running for its original layout.
+                if post.is_some() {
+                    self.serial += 1;
+                    view.job.store(self.serial, Ordering::Relaxed);
+                }
                 let url = view.url.clone();
                 let policy = self.protection;
                 let allowed = self.allowed.clone();
@@ -610,9 +640,10 @@ impl Portable {
                         if token.load(Ordering::Relaxed) != seq {
                             return;
                         }
-                        let delivery =
-                            read(&url, &token, seq, refresh, policy, &allowed, automatic)
-                                .unwrap_or_else(Delivery::Failure);
+                        let delivery = read(
+                            post, &url, &token, seq, refresh, policy, &allowed, automatic,
+                        )
+                        .unwrap_or_else(Delivery::Failure);
                         if token.load(Ordering::Relaxed) == seq {
                             let _ = tx.send(DeliveryTo(id, seq, delivery, slot));
                         }
@@ -635,11 +666,17 @@ impl Portable {
         if view.job.load(Ordering::Relaxed) != seq {
             return;
         }
+        if view.post.is_some() && matches!(result, Delivery::Images(_)) {
+            return;
+        }
         view.work = Work::Idle;
         match result {
             #[cfg(feature = "full")]
             Delivery::Script(url) => self.queue.push((id, Message::ScriptPage(url))),
-            Delivery::Failure(e) => self.queue.push((id, Message::Error(e))),
+            Delivery::Failure(e) => {
+                view.clear_secrets();
+                self.queue.push((id, Message::Error(e)))
+            }
             Delivery::Html(data) => {
                 let Content {
                     menus,
@@ -657,6 +694,9 @@ impl Portable {
                 } else {
                     Fonts::regular_and_bold()
                 };
+                let proposal = view.proposal.take();
+                view.clear_secrets();
+                view.proposal = proposal;
                 view.layout = layout::layout_with_vectors(&doc, &computed, &view.fonts, W, true);
                 let saved = std::mem::take(&mut view.restore_y);
                 let y = if saved > 0 && view.url == location {
@@ -721,13 +761,45 @@ impl Portable {
                 })
                 .is_ok()
             {
-                view.work = Work::Running;
+                view.work = Work::Images;
             }
         }
     }
 }
 
 impl Engine for Portable {
+    fn login(&self, id: Id) -> Option<(super::LoginTarget, bool)> {
+        self.active_login(id)
+    }
+    fn login_name(&self, id: Id, t: &super::LoginTarget) -> Option<String> {
+        let d = self.views.get(&id)?;
+        if let Some((key, login)) = &d.proposal
+            && key == t
+        {
+            return Some(login.username.clone());
+        }
+        (d.login_target(t.password).as_ref() == Some(t))
+            .then(|| d.layout.forms[t.username].value.clone())
+    }
+    fn proposal(&self, id: Id) -> Option<&super::LoginTarget> {
+        self.offer_login(id)
+    }
+    fn dismiss_proposal(&mut self, id: Id) {
+        if let Some(d) = self.views.get_mut(&id) {
+            d.proposal = None
+        }
+    }
+    fn fill(&mut self, id: Id, t: &super::LoginTarget, l: &crate::credentials::Login) -> bool {
+        self.fill_login(id, t, l)
+    }
+    fn save_login(
+        &self,
+        id: Id,
+        t: &super::LoginTarget,
+    ) -> std::io::Result<crate::credentials::Ticket> {
+        self.save_login_inner(id, t)
+    }
+
     fn set_lightweight(&mut self, id: Id, on: bool) {
         if let Some(v) = self.views.get_mut(&id) {
             v.lightweight = on;
@@ -852,6 +924,8 @@ impl Engine for Portable {
         self.views.insert(
             id,
             Document {
+                post: None,
+                proposal: None,
                 lightweight: false,
                 url: String::new(),
                 fonts: Fonts::faceplate(),
@@ -926,6 +1000,7 @@ impl Engine for Portable {
                 self.load(id, url, y, true);
             }
             Request::Stop => {
+                v.clear_secrets();
                 v.job.store(0, Ordering::Relaxed);
                 v.work = Work::Idle;
             }
@@ -967,6 +1042,9 @@ impl Engine for Portable {
                 }
             }
             Request::Tap(x, y) => {
+                if v.work.interactive() {
+                    v.proposal = None;
+                }
                 let y = y + v.y;
                 v.input = None;
                 if let Some(links) = v.layout.menu_at(x, y).and_then(|i| v.menus.get(i)) {
@@ -985,7 +1063,10 @@ impl Engine for Portable {
                     .find(|(_, f)| f.rect.contains(x, y))
                 {
                     match form.kind {
-                        FieldKind::Text | FieldKind::Textarea | FieldKind::Search => {
+                        FieldKind::Text
+                        | FieldKind::Textarea
+                        | FieldKind::Search
+                        | FieldKind::Password => {
                             v.input = Some(i);
                             let y = form.rect.y0 - v.height.min(PAGE_H / 2) / 2;
                             if form.rect.y1 - v.y > 750 {
@@ -1021,7 +1102,10 @@ impl Engine for Portable {
                                 .find(|(_, f)| {
                                     matches!(
                                         f.kind,
-                                        FieldKind::Text | FieldKind::Textarea | FieldKind::Search
+                                        FieldKind::Text
+                                            | FieldKind::Textarea
+                                            | FieldKind::Search
+                                            | FieldKind::Password
                                     )
                                 })
                                 .map(|(i, _)| i);
@@ -1102,7 +1186,19 @@ impl Engine for Portable {
         let visible = r.intersect(clip);
         c.set_clip(visible);
         c.fill(r, v.layout.background);
-        let focused = v.input.map(|i| (i, v.layout.forms[i].value.as_str()));
+        let dots;
+        let focused = if let Some(i) = v.input {
+            let f = &v.layout.forms[i];
+            let shown = if f.kind == FieldKind::Password {
+                dots = "•".repeat(f.value.chars().count().min(36));
+                &dots
+            } else {
+                &f.value
+            };
+            Some((i, shown.as_str()))
+        } else {
+            None
+        };
         layout::paint_page(
             c,
             &v.display_fonts(),
@@ -1117,6 +1213,39 @@ impl Engine for Portable {
             v.y + visible.y0 - r.y0,
             v.y + visible.y1 - r.y0,
         );
+        // Ladybird's native layout paints only the focused value. Repaint
+        // inactive edited controls too, without putting secrets into text runs.
+        for (i, f) in v.layout.forms.iter().enumerate() {
+            if Some(i) == v.input
+                || f.value.is_empty()
+                || !matches!(f.kind, FieldKind::Text | FieldKind::Password)
+            {
+                continue;
+            }
+            let b = f.rect.offset(0, r.y0 - v.y).inset(5);
+            let region = b.intersect(visible);
+            if region.width() <= 0 || region.height() <= 0 {
+                continue;
+            }
+            c.set_clip(region);
+            c.fill(b, 0xffffffff);
+            let face = v.fonts.regular(26.);
+            let masked;
+            let label = if f.kind == FieldKind::Password {
+                masked = "•".repeat(f.value.chars().count().min(36));
+                &masked
+            } else {
+                &f.value
+            };
+            face.draw(
+                c,
+                label,
+                b.x0 + 8,
+                b.y0 + (b.height() + face.ascent() - face.descent()) / 2,
+                0xff171525,
+            );
+        }
+        c.set_clip(visible);
         if let Some(hit) = v.matches.get(v.selected) {
             c.round_rect_alpha(hit.offset(0, r.y0 - v.y).inset(-4), 7., 0xff9362ff, 0.34);
         }
@@ -1124,7 +1253,10 @@ impl Engine for Portable {
         true
     }
 }
-fn form_action(v: &Document, index: usize) -> Message {
+fn form_action(v: &mut Document, index: usize) -> Message {
+    if let Some(msg) = v.submit(index) {
+        return msg;
+    }
     let form = &v.layout.forms[index];
     if form.form_method.eq_ignore_ascii_case("post")
         || v.layout
@@ -1132,7 +1264,7 @@ fn form_action(v: &Document, index: usize) -> Message {
             .iter()
             .any(|f| f.form_id == form.form_id && f.kind == FieldKind::Password)
     {
-        return Message::Notice("Sign-in forms are unavailable");
+        return Message::Notice("Use a same-site HTTPS sign-in form");
     }
     let Some(base) = native::Url::parse(&v.url) else {
         return Message::Notice("Local form unavailable");

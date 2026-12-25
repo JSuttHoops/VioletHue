@@ -61,7 +61,49 @@ impl Ui<'_> {
             INK,
             Action::Key(Key::Tab),
         );
-        if let Some(tab) = a.tabs.current() {
+        if let Some((target, filled)) = a.tabs.active().and_then(|id| a.engine.login(id)) {
+            let host = target
+                .origin
+                .as_deref()
+                .map(|s| s.trim_start_matches("https://"))
+                .unwrap_or("VioletHue");
+            let y = EDIT_BOTTOM + 60;
+            let right = if filled { 402 } else { 548 };
+            let card = R(112, y - 50, right, y + 50);
+            let action = Action::AskLogin(false);
+            let tint = if self.pressed(&action) {
+                mix(LILAC, PRIMARY, 0.18)
+            } else {
+                LILAC
+            };
+            self.c.round_rect(card, 29., tint);
+            let x = 149.;
+            let cy = y as f32;
+            self.c.circle(x, cy - 10., 12., PURPLE);
+            self.c.circle(x, cy - 10., 4., tint);
+            self.c.line(x, cy, x, cy + 18., 5., PURPLE);
+            self.c.line(x, cy + 8., x + 7., cy + 8., 4., PURPLE);
+            self.c.line(x, cy + 16., x + 6., cy + 16., 4., PURPLE);
+            let account = a.recent_account(&target);
+            self.left(host, 181, y - 18, right - 198, regular(21, PURPLE));
+            self.left(
+                account.unwrap_or("Passwords"),
+                181,
+                y + 16,
+                right - 198,
+                medium(26, INK),
+            );
+            self.hit(card, action);
+            if filled {
+                self.pill(
+                    R(414, y - 42, 550, y + 42),
+                    "Save",
+                    LILAC,
+                    PURPLE,
+                    Action::AskLogin(true),
+                );
+            }
+        } else if let Some(tab) = a.tabs.current() {
             self.host_label(
                 &address::host(tab.url()),
                 125,

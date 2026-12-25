@@ -143,6 +143,31 @@ impl Renderer {
                 }
             } else if app.keyboard {
                 u.web_keys(app);
+            } else if app
+                .tabs
+                .active()
+                .and_then(|id| app.engine.proposal(id))
+                .is_some()
+            {
+                let b = R(24, 1140, 696, 1388);
+                u.shadow(b, 42., 0.12);
+                u.c.round_rect(b, 42., PAPER);
+                u.hit(b, Action::Idle);
+                u.mid("Save this password?", 360, 1204, 610, medium(34, INK));
+                u.pill(
+                    R(54, 1260, 346, 1358),
+                    "Not now",
+                    LILAC,
+                    PURPLE,
+                    Action::SkipLogin,
+                );
+                u.pill(
+                    R(374, 1260, 666, 1358),
+                    "Review",
+                    PRIMARY,
+                    PAPER,
+                    Action::AskLogin(true),
+                );
             }
         }
         u.notification(app);

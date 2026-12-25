@@ -1,4 +1,6 @@
 pub mod address;
+#[allow(dead_code)]
+pub mod credentials;
 pub mod browser;
 pub mod edit;
 pub mod library;

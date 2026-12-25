@@ -3,6 +3,7 @@
 mod commands;
 mod input;
 mod navigation;
+mod passwords;
 mod sleep;
 
 use crate::address::{self, Intent, Provider};
@@ -122,6 +123,8 @@ pub enum Action {
     Find,
     Match(i32),
     Zoom(i32),
+    AskLogin(bool),
+    SkipLogin,
     DismissKeyboard,
 }
 
@@ -174,6 +177,9 @@ pub struct Browser<E: Engine> {
     #[cfg(feature = "media")]
     pub(crate) player: Option<crate::media::Player>,
     pub tabs: Tabs,
+    handoff: Option<passwords::Handoff>,
+    recent_account: Option<passwords::Account>,
+    advertise_until: Option<u64>,
     pub engine: E,
     pub prefs: Profile,
     pub panel: Panel,
@@ -235,6 +241,9 @@ impl<E: Engine> Browser<E> {
             editor: Editor::default(),
             now: 0,
             focused: true,
+            handoff: None,
+            recent_account: None,
+            advertise_until: cfg!(violet_guest).then_some(4000),
             home: false,
             install_flower: false,
             dirty: true,
@@ -414,6 +423,7 @@ impl<E: Engine> Browser<E> {
             self.focus_lost(false);
         } else if !self.focused {
             self.focused = true;
+            self.resume_login();
             self.home = false;
             if let Some(tab) = self.tabs.current()
                 && tab.status == Status::Paused
@@ -449,6 +459,7 @@ impl<E: Engine> Browser<E> {
         // Cancelling and restarting it on approval would issue it twice.
         // If the app then actually leaves the foreground, unload it as usual.
         if !covered
+            && self.handoff.is_none()
             && let Some(id) = self.live
             && !self.tabs.by_id(id).is_some_and(|tab| tab.protected_input)
         {
@@ -635,6 +646,7 @@ impl<E: Engine> Browser<E> {
             self.dirty |= player.update();
             return;
         }
+        self.poll_login();
         let mut inbox = std::mem::take(&mut self.inbox);
         let before_scripts = self.engine.scripts();
         self.engine.pump(&mut inbox);
@@ -752,6 +764,9 @@ impl<E: Engine> Browser<E> {
     pub fn delay(&self) -> u64 {
         if !self.focused {
             return 400;
+        }
+        if self.advertise_until.is_some() || self.handoff.is_some() {
+            return 65;
         }
         #[cfg(feature = "media")]
         if let Some(player) = &self.player {

@@ -6,6 +6,7 @@ pub const LIMIT: usize = 4096;
 pub const GUIDE: &str = "violethue://guide";
 pub const LOCAL: &[&str] = &[
     "guide",
+    "passwords",
     "coast",
     "tides",
     "night",

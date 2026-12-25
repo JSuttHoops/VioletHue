@@ -416,6 +416,12 @@ impl<E: Engine> Browser<E> {
                 self.change(Panel::Page);
                 self.send(Request::Zoom(W / 2, PAGE_H / 2, n as f64 * 0.15));
             }
+            AskLogin(save) => self.ask_login(save),
+            SkipLogin => {
+                if let Some(id) = self.tabs.active() {
+                    self.engine.dismiss_proposal(id)
+                }
+            }
             DismissKeyboard => {
                 self.send(Request::Key(3));
                 self.keyboard = false;

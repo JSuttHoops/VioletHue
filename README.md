@@ -49,6 +49,14 @@ Reader, offline saving and ad blocking work in both modes. On a script page, ope
 - **Media playback.** The [native player](GUIDE.md#video) plays H.264 video with AAC audio in MP4 and M4V files. Drag the timeline to seek or skip ten seconds in either direction. The player closes when you leave VioletHue.
 - **Appearance.** On startup, dots gather into a violet around a globe. **Settings → Reduce motion** skips the animation. **Use flower on Home** adds a monochrome version to the launcher.
 
+## Passwords on the experimental branch
+
+This integration lives on `credential-manager-dev` and requires the [VioletOS password provider fork](https://github.com/JSuttHoops/VioletOS/blob/feature/credential-provider/docs/password-providers.md). Choose a manager during its setup or in **Settings → Privacy → Password manager**. Open VioletHue once, then enable **violethue** under **Trusted browsers** in system Privacy settings.
+
+Tap a username or password field, then the key above the keyboard. The manager shows matching logins and asks which one to fill. VioletHue never submits a filled form automatically. After a supported submission you can review a save or update. You can also tap **Save** above the keyboard. A recent account label can appear for the same origin during the current session.
+
+Try `violethue://passwords` with fictional data. It runs offline and uses the browser’s native app identity. Website support covers native, same-origin HTTPS POST forms with a username and a single password field. **VioletHue Full still runs JavaScript.** The password controls currently connect only to the native renderer. Pages displayed by LibWeb can run scripts without showing a password suggestion or save prompt. Frames and multi-step sign-in are also outside this integration. The SDK snapshot in [src/credentials.rs](src/credentials.rs) comes from the fork.
+
 ## Tabs
 
 Keep up to 12 tabs open. **Only the selected tab has a live page.** Switching tabs releases the previous page immediately. Tap its card to reload it at the saved position. Looking through the cards makes no requests.

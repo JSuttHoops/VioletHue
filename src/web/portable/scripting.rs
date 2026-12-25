@@ -138,7 +138,7 @@ mod tests {
         use std::sync::{Arc, atomic::AtomicU64};
         let job = Arc::new(AtomicU64::new(1));
         let load =
-            |page, ready| read(page, &job, 1, false, Default::default(), &[], ready).unwrap();
+            |page, ready| read(None, page, &job, 1, false, Default::default(), &[], ready).unwrap();
         assert!(matches!(load("violethue://guide", true), Delivery::Html(_)));
         assert!(matches!(
             load("violethue://check", false),

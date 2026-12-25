@@ -72,7 +72,35 @@ pub enum Message {
     History(u32),
 }
 
+#[derive(Clone, PartialEq, Eq)]
+pub struct LoginTarget {
+    pub(crate) origin: Option<String>,
+    pub(crate) generation: u64,
+    pub(crate) username: usize,
+    pub(crate) password: usize,
+}
 pub trait Engine {
+    fn login(&self, _id: Id) -> Option<(LoginTarget, bool)> {
+        None
+    }
+    fn login_name(&self, _id: Id, _target: &LoginTarget) -> Option<String> {
+        None
+    }
+    fn proposal(&self, _id: Id) -> Option<&LoginTarget> {
+        None
+    }
+    fn dismiss_proposal(&mut self, _id: Id) {}
+    fn fill(&mut self, _id: Id, _target: &LoginTarget, _login: &crate::credentials::Login) -> bool {
+        false
+    }
+    fn save_login(
+        &self,
+        _id: Id,
+        _target: &LoginTarget,
+    ) -> std::io::Result<crate::credentials::Ticket> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
+
     const NAME: &'static str;
     const CAN_FIND: bool;
     const CAN_ZOOM: bool;
