@@ -31,3 +31,10 @@ The ARM64 player statically links selected components of [FFmpeg 8.1.4](https://
 - [image-webp](https://crates.io/crates/image-webp) decodes static WebP images. [resvg and usvg](https://github.com/linebender/resvg) and [tiny-skia](https://github.com/linebender/tiny-skia) render the supported SVG subset.
 - [Serde and serde_json](https://serde.rs/), [url](https://github.com/servo/rust-url), [libc](https://github.com/rust-lang/libc), [fontdue](https://github.com/mooman219/fontdue), [rustls](https://github.com/rustls/rustls), [webpki-roots](https://github.com/rustls/webpki-roots) and [miniz_oxide](https://github.com/Frommi/miniz_oxide) support the app and SDK adapter. [Cargo.lock](Cargo.lock) records exact versions.
 - The host visual checks use [Pillow](https://python-pillow.org/), [psutil](https://github.com/giampaolo/psutil) and optionally [Playwright](https://playwright.dev/python/) with Google Chrome. These tools run on the development computer.
+
+## Screenshots
+
+- [CG4: The Globule and the Galaxy](https://science.nasa.gov/image-article/apod-2024-may-21-cg4-the-globule-and-the-galaxy/) on NASA's Astronomy Picture of the Day. Image by CTIO, NOIRLab, DOE, NSF and AURA. T. A. Rector, D. de Martin and M. Zamani processed the image.
+- [Pillars of Creation](https://science.nasa.gov/image-article/apod-2022-october-20-pillars-of-creation/) on NASA's Astronomy Picture of the Day. Science by NASA, ESA, CSA, STScI and the NIRCam team. Joseph DePasquale, Anton M. Koekemoer and Alyssa Pagan processed the image.
+- [Nebula](https://en.wikipedia.org/wiki/Nebula) by [Wikipedia contributors](https://en.wikipedia.org/w/index.php?title=Nebula&action=history), [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Reader reformats the article for the phone.
+- The tab switcher also shows the [Rust homepage](https://rust-lang.org/).

@@ -1,8 +1,14 @@
-<img src="assets/violethue.svg" width="96" height="96" alt="Violet dots form five petals around a graphite globe">
-
-# VioletHue
+# <img src="assets/violethue.svg" width="46" height="46" align="center" alt="Violet dots form five petals around a graphite globe"> VioletHue
 
 VioletHue is a mobile browser written in Rust for VioletOS. It builds on [VioletOS Ladybird](https://github.com/Immortal-Protocols/VioletOS/tree/ede6453b139adcd96c446c29d8a8f24e11a552da/apps/open/ladybird) with better CSS support for mobile pages and a customizable Reader.
+
+<p align="center">
+  <a href="assets/nasa.png"><img src="assets/nasa.png" width="32%" alt="NASA's Astronomy Picture of the Day open in VioletHue"></a>
+  <a href="assets/tabs.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/tabs.png"><img src="assets/tabs.gif" width="32%" alt="Swiping between Rust, NASA and Wikipedia in the tab switcher, then opening Reader"></picture></a>
+  <a href="assets/reader.png"><img src="assets/reader.png" width="32%" alt="Reading Wikipedia's Nebula article with the Ink theme and Source Serif controls"></a>
+</p>
+
+<p align="center"><em>VioletOS emulator captures in a Moto G Play 2024 mockup.</em> <a href="CREDITS.md#screenshots">Page credits</a></p>
 
 The bottom search bar and overlapping tab cards were inspired by [Arc Search](https://resources.arc.net/hc/en-us/articles/25482329571479-Arc-for-iOS-Android-Arc-Search), which The Browser Company retired in December 2026.
 
