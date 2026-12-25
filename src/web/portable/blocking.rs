@@ -2,26 +2,28 @@
 //! Keep node handles stable. Descendants become inert even for linear DOM scans.
 use engine::dom::{Document, Kind};
 
+pub(in crate::web) const MARKERS: &[&str] = &[
+    "adsbygoogle",
+    "ad-slot",
+    "ad_slot",
+    "ad-unit",
+    "ad-banner",
+    "ad-placement",
+    "ad-wrapper",
+    "ad-container",
+    "ad-placeholder",
+    "advertisement",
+    "advertisement-container",
+    "advert-slot",
+    "banner-ad",
+    "display-ad",
+    "google-auto-placed",
+    "sponsored-ad",
+];
+
 fn slot_marker(name: &str) -> bool {
-    matches!(
-        name,
-        "adsbygoogle"
-            | "ad-slot"
-            | "ad_slot"
-            | "ad-unit"
-            | "ad-banner"
-            | "ad-placement"
-            | "ad-wrapper"
-            | "ad-container"
-            | "ad-placeholder"
-            | "advertisement"
-            | "advertisement-container"
-            | "advert-slot"
-            | "banner-ad"
-            | "display-ad"
-            | "google-auto-placed"
-            | "sponsored-ad"
-    ) || name.starts_with("div-gpt-ad-")
+    MARKERS.contains(&name)
+        || name.starts_with("div-gpt-ad-")
         || name.starts_with("google_ads_iframe_")
 }
 

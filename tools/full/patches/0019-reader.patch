@@ -1,0 +1,79 @@
+diff --git a/Services/WebContent/ConnectionFromClient.cpp b/Services/WebContent/ConnectionFromClient.cpp
+--- a/Services/WebContent/ConnectionFromClient.cpp
++++ b/Services/WebContent/ConnectionFromClient.cpp
+@@ -52,6 +52,7 @@
+ #include <LibWeb/DOM/CharacterData.h>
+ #include <LibWeb/DOM/Document.h>
+ #include <LibWeb/DOM/Element.h>
++#include <LibWeb/HTML/HTMLElement.h>
+ #include <LibWeb/DOM/ElementFactory.h>
+ #include <LibWeb/DOM/Node.h>
+ #include <LibWeb/DOM/Range.h>
+@@ -2609,8 +2610,66 @@
+     async_did_get_dom_node_html(page_id, html.to_utf8_but_should_be_ported_to_utf16());
+ }
+-
++
++// A reserved inspector request returns a bounded public article fragment from
++// this page's active document. Never serialize scripts, forms, child frames,
++// shadow trees, event handlers or arbitrary attributes into the browser.
++static bool append_reader_node(Web::DOM::Node const& node, StringBuilder& out, size_t& budget, size_t depth)
++{
++    if (!budget || depth > 96 || out.length() > 512 * 1024)
++        return false;
++    --budget;
++    if (node.is_text()) {
++        auto text = static_cast<Web::DOM::CharacterData const&>(node).data();
++        if (text.length_in_code_units() > 96 * 1024)
++            return false;
++        out.append(escape_html_entities(text.to_utf8_but_should_be_ported_to_utf16()));
++        return true;
++    }
++    if (!node.is_element())
++        return true;
++    auto const& element = static_cast<Web::DOM::Element const&>(node);
++    if (element.local_name().length_in_code_units() > 64)
++        return true;
++    auto name = element.local_name().to_utf16_string().to_utf8_but_should_be_ported_to_utf16();
++    auto tag = name.bytes_as_string_view();
++    if (tag.is_one_of("script"sv, "style"sv, "noscript"sv, "iframe"sv, "form"sv, "input"sv, "textarea"sv, "select"sv, "button"sv, "svg"sv, "object"sv, "template"sv, "canvas"sv, "nav"sv)
++        || element.has_attribute(Utf16FlyString::from_utf8("hidden"sv)))
++        return true;
++    if (!tag.is_one_of("article"sv, "main"sv, "header"sv, "footer"sv, "aside"sv, "section"sv, "div"sv, "p"sv, "span"sv, "h1"sv, "h2"sv, "h3"sv, "h4"sv, "a"sv, "img"sv, "ul"sv, "li"sv, "ol"sv, "figure"sv, "figcaption"sv, "blockquote"sv, "pre"sv, "code"sv, "strong"sv, "em"sv, "br"sv, "ins"sv, "amp-ad"sv, "ad-slot"sv))
++        tag = "div"sv;
++    out.appendff("<{}", tag);
++    for (auto attr : { "id"sv, "class"sv, "href"sv, "src"sv, "alt"sv, "rel"sv, "itemprop"sv, "aria-label"sv, "aria-hidden"sv, "data-ad-slot"sv, "data-ad-unit"sv }) {
++        auto value = element.get_attribute(Utf16FlyString::from_utf8(attr));
++        if (value.has_value() && value->length_in_code_units() <= 2048)
++            out.appendff(" {}=\"{}\"", attr, escape_html_entities(value->to_utf8_but_should_be_ported_to_utf16()));
++    }
++    out.append('>');
++    if (!tag.is_one_of("img"sv, "br"sv)) {
++        for (auto* child = node.first_child(); child; child = child->next_sibling()) {
++            if (!append_reader_node(*child, out, budget, depth + 1))
++                return false;
++        }
++        out.appendff("</{}>", tag);
++    }
++    return true;
++}
++
+ void ConnectionFromClient::get_dom_node_outer_html(Web::PageId page_id, Web::UniqueNodeID node_id)
+ {
++    if (node_id == Web::UniqueNodeID { -1 }) {
++        String result;
++        if (auto client = page(page_id); client.has_value()) {
++            if (auto doc = client->page().local_traversable()->active_document(); doc && doc->body()) {
++                StringBuilder out;
++                out.appendff("{}\n", doc->url().serialize());
++                size_t budget = 12000;
++                if (append_reader_node(*doc->body(), out, budget, 0) && out.length() <= 512 * 1024)
++                    result = out.to_string_without_validation();
++            }
++        }
++        async_did_get_dom_node_html(page_id, move(result));
++        return;
++    }
+     auto* dom_node = Web::DOM::Node::from_unique_id(node_id);
+     if (!dom_node)
+         return;

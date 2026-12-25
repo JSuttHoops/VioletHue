@@ -19,7 +19,6 @@ pub struct Callbacks {
 }
 
 pub const MEMORY_ONLY: u32 = 1;
-pub const NO_REMOTE_LISTS: u32 = 2;
 #[repr(C)]
 pub struct Config {
     pub size: u32,
@@ -106,7 +105,11 @@ imports! {
         found: unsafe extern "C" fn(State, usize, usize),
         icon: unsafe extern "C" fn(State, *const u32),
         link: Text,
+        article: Text,
+        blocked: unsafe extern "C" fn(usize),
     );
+    pub fn hue_filters(rules: *const c_char, len: usize, hosts: *const c_char, hosts_len: usize) -> c_int;
+    pub fn hue_article(view: Handle);
     pub fn hue_inspect_link(view: Handle, x: i32, y: i32);
     pub fn hue_find(view: Handle, query: *const c_char, len: usize, step: i32);
     pub fn hue_history(view: Handle) -> u32;

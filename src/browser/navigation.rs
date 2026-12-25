@@ -3,7 +3,12 @@ use super::*;
 
 impl<E: Engine> Browser<E> {
     pub fn can_zoom(&self) -> bool {
-        E::CAN_ZOOM && (!E::FULL || self.tabs.current().is_some_and(|t| t.script))
+        E::CAN_ZOOM
+            && (!E::FULL
+                || self
+                    .tabs
+                    .current()
+                    .is_some_and(|t| t.script && t.current().reader_scroll.is_none()))
     }
     pub(super) fn detach_view(&mut self, id: Id) {
         if self.live == Some(id) {
@@ -133,7 +138,14 @@ impl<E: Engine> Browser<E> {
             return;
         };
         #[cfg(feature = "media")]
-        if let Some(player) = crate::media::Player::open(&url, self.prefs.protection) {
+        if let Some(player) = crate::media::Player::open(
+            &url,
+            address::site(&url).map_or(self.prefs.protection, |host| {
+                self.prefs
+                    .protection
+                    .for_host(&host, &self.prefs.allowed_sites)
+            }),
+        ) {
             self.change(Panel::Page);
             self.velocity = 0.;
             self.press = None;
@@ -168,6 +180,12 @@ impl<E: Engine> Browser<E> {
                 tab.set_scroll(y);
                 tab.find = None;
             } else {
+                // Reader has released the script view. Detect the next link
+                // normally, even if it is a plain page with no scripts.
+                if tab.script && tab.current().reader_scroll.is_some() {
+                    tab.script = false;
+                    tab.history_flags = None;
+                }
                 tab.navigate(url.clone(), self.now);
                 if self.live == Some(id) {
                     self.engine.set_lightweight(id, tab.lightweight);
@@ -218,12 +236,17 @@ impl<E: Engine> Browser<E> {
             self.change(Panel::Page);
             return;
         }
+        let leaving_reader = self
+            .tabs
+            .current()
+            .is_some_and(|t| t.script && t.current().reader_scroll.is_some());
         if let Some(t) = self.tabs.current_mut()
             && t.move_by(d, self.now)
         {
-            let fallback = t.script
-                && t.history_flags
-                    .is_some_and(|flags| flags & (if d < 0 { 1 } else { 2 }) == 0);
+            let fallback = leaving_reader
+                || t.script
+                    && t.history_flags
+                        .is_some_and(|flags| flags & (if d < 0 { 1 } else { 2 }) == 0);
             let offline = t.current().offline.is_some();
             if offline || fallback {
                 t.script = false;

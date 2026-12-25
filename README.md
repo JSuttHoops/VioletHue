@@ -19,17 +19,17 @@ Tap **Explore VioletHue** for an offline tour.
 
 ## JavaScript and site compatibility
 
-**The Full build supports JavaScript on device.** [Ladybird](https://github.com/nskpaun/violet-ladybird) starts in the background as soon as VioletHue draws its first screen. Once it’s ready, pages with scripts open automatically in the same tab. **JS** beside the address shows when LibJS is active.
+**[VioletHue Full](https://github.com/JSuttHoops/VioletHue/releases/latest) is the standard release.** JavaScript runs on device. [Ladybird](https://github.com/nskpaun/violet-ladybird) starts in the background as soon as VioletHue draws its first screen. Once it’s ready, pages with scripts open automatically in the same tab. **JS** beside the address shows when LibJS is active.
 
 You can browse while Ladybird starts. Pages opened during startup stay lightweight so you keep your place. Reload a page after startup to enable its scripts. The first JavaScript page can take minutes in the Windows emulator. VioletOS may ask for network access during startup.
 
 **VioletHue Full supports signed-out YouTube playback.** Videos may occasionally skip frames. We’re still working on smoother playback. In our [Windows emulator test](JAVASCRIPT.md#site-checks) with the handset memory profile, a 19-second clip played through twice. We also opened comments and expanded replies. Sign-in and longer videos are untested.
 
-Direct MP4 links can use the native player in both builds.
+Direct MP4 links can use the native player in either mode.
 
 **Help make more sites work and load faster.** [Report a site](https://github.com/JSuttHoops/VioletHue/issues/new) with a public URL, what you tried and how long it took. [Contribute a fix](CONTRIBUTING.md) with before-and-after results.
 
-The [standard release](https://github.com/JSuttHoops/VioletHue/releases/latest) stays lightweight. For Reader, offline articles and VioletHue’s ad filters in the Full build, use **••• → Use lightweight mode**. When VioletHue detects scripts, Ladybird requests the page again through its own network stack. [Full build, request behavior and tests](JAVASCRIPT.md)
+Reader, offline saving and ad blocking work in both modes. On a script page, open **•••** to check for a readable article. To turn scripts off for this tab, choose **Use lightweight mode**. Choose **Return to automatic mode** to turn detection back on. Both options reload the tab. [How pages load and what we tested](JAVASCRIPT.md)
 
 ## Features
 
@@ -37,7 +37,7 @@ The [standard release](https://github.com/JSuttHoops/VioletHue/releases/latest) 
 - **Search.** Type part of a title or address to find an open tab or pinned page. Search defaults to DuckDuckGo Lite. You can switch to Brave Search or enter a SearXNG address in Settings.
 - **Reader.** Open an article and choose **••• → Reader** to change the font, spacing and colors while keeping links and photos.
 - **Offline reading.** Tap the star in **•••** and switch on **Download article** to keep the Reader text and links. Choose the book icon on Home or open **Settings → Saved pins** to read it offline. Photos and media stay online.
-- **Ad blocking** is on by default. Open **Settings → Ad blocking** to pause it or adjust ad requests, trackers, redirects, link cleanup and ad spaces. Reload the page after a change. [Filter behavior and limits](GUIDE.md#ad-blocking)
+- **Ad blocking** is on by default. If a site asks you to disable it, open **••• → Settings → Ad blocking**, turn off **Block on this site**, then reload. VioletHue remembers that hostname after you close the app. [Controls and limits](GUIDE.md#ad-blocking)
 - **Media playback.** The [native player](GUIDE.md#video) plays H.264 video with AAC audio in MP4 and M4V files. Drag the timeline to seek or skip ten seconds in either direction. The player closes when you leave VioletHue.
 - **Appearance.** On startup, dots gather into a violet around a globe. **Settings → Reduce motion** skips the animation. **Use flower on Home** adds a monochrome version to the launcher.
 
@@ -59,20 +59,13 @@ flowchart LR
 
 ## Try VioletHue
 
-The [latest lightweight release](https://github.com/JSuttHoops/VioletHue/releases/latest) includes the ARM64 app, matching source code, license notices and checksums.
+[Download VioletHue Full for ARM64](https://github.com/JSuttHoops/VioletHue/releases/latest/download/violethue.vbdl) · [Checksums, notices and source archives](https://github.com/JSuttHoops/VioletHue/releases/latest)
+
+The bundle needs a VioletOS build with the musl loader and bundle installation support. Our tests use the handset memory profile. The smaller emulator profile can run out of memory on complex pages.
 
 ### Windows emulator
 
-For the JavaScript bundle, follow the [Full build instructions](JAVASCRIPT.md). The commands below install the lightweight build.
-
-Place the repo at `apps/violethue` in a [prepared Windows workspace](GUIDE.md#build-from-the-windows-workspace). Run these commands from the folder containing `violet.cmd` with Docker running in Linux container mode.
-
-```powershell
-python apps/violethue/tools/prepare.py --media
-.\violet.cmd emulator start
-.\violet.cmd app dev violethue
-.\violet.cmd app test violethue
-```
+Place the download at `apps/violethue/build/violethue.vbdl` in a [prepared workspace](GUIDE.md#build-from-the-windows-workspace). Follow the [installation steps](JAVASCRIPT.md#run-in-a-separate-windows-emulator-profile). The standalone `app dev` and `app test` commands replace Full with the lightweight executable.
 
 [Guide](GUIDE.md) · [CSS support](MOBILE-CSS.md) · [Memory](MEMORY.md) · [Speed](PERFORMANCE.md) · [Credits](CREDITS.md)
 
@@ -88,4 +81,4 @@ We also encourage VioletHue contributors to [contribute to Violet Ladybird](http
 
 VioletHue’s original code uses the [MIT License](LICENSE). If you build on it, we’d appreciate a link back. [Third-party code, fonts, filters and images](CREDITS.md) retain their own terms.
 
-The ARM64 player statically links FFmpeg under LGPL 2.1 or later. [Rebuild the player with a modified FFmpeg](RELINK.md).
+The native player uses FFmpeg 8.1.4. Ladybird uses separate FFmpeg 9.0.2 libraries. Both use LGPL 2.1 or later. [Sources and relinking](RELINK.md)

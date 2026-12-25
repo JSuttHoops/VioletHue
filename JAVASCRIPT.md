@@ -1,6 +1,6 @@
 # JavaScript in VioletHue
 
-The Full build supports JavaScript by default. When the engine is ready, VioletHue [checks the parsed HTML](src/web/portable/scripting.rs) for executable scripts, modules and common event handlers. It switches to LibWeb and LibJS in the **same tab** before downloading lightweight page styles. Plain articles, structured JSON and inert templates can stay lightweight. Once a tab is running Ladybird, the engine handles its links and page interactions.
+VioletHue Full is the standard release. JavaScript runs automatically when needed. When the engine is ready, VioletHue [checks the parsed HTML](src/web/portable/scripting.rs) for executable scripts, modules and common event handlers. It switches to LibWeb and LibJS in the **same tab** before downloading lightweight page styles. Plain articles, structured JSON and inert templates can stay lightweight. Once a tab is running Ladybird, the engine handles its links and page interactions.
 
 ## What loads in the background
 
@@ -16,7 +16,11 @@ Only the selected tab owns a document. Leaving an unedited page for another tab 
 
 When VioletHue detects scripts in a lightweight response, Ladybird requests the destination again to handle the site’s origin, cookies and response policies itself. That second request can add latency. The two engines don’t share session state. Choose **••• → Use lightweight mode** to keep a tab on VioletHue’s own renderer, or **Return to automatic mode** to restore detection. Both reload the current tab.
 
-VioletHue’s ad and redirect filters, Reader and article downloads apply to lightweight pages. Ladybird’s requests use its own networking. The Full build uses memory-only sessions and the LibJS interpreter. JavaScript support alone doesn’t establish compatibility with every web API, media format or sign-in flow.
+Both engines use the same local ad and tracker domains and saved site exceptions. [Ladybird's native blocker](src/web/ladybird/filters.rs) handles script requests, including fetches. The lightweight renderer checks its own transport and Reader photos. Only the lightweight network path strips tracking parameters. [Filter limits](GUIDE.md#ad-blocking)
+
+Opening the menu or pin sheet on a JavaScript page asks the [renderer](tools/full/patches/0019-reader.patch) for a bounded copy of the active document. Reader extracts article text, links and photos locally. It skips scripts, forms and embedded frames. The Reader button stays dim if the page lacks a suitable article or exceeds the extraction limits. Entering Reader releases the script view. Returning to the original page can reload it and reset playback or form state. Saved articles contain no remote pictures.
+
+The [ARM64 test](tools/full/probe.rs) serves a local article that JavaScript creates after navigation. It checks requests at the server, reopens the saved profile, verifies the offline article and switches between automatic and lightweight mode.
 
 If a JavaScript page stays blank for eight seconds or its renderer stops, tap **Use lightweight mode** to reopen the address without scripts. After a crash, VioletHue waits for your choice. **Reload** tries JavaScript again.
 
@@ -43,11 +47,11 @@ Use a [prepared workspace](GUIDE.md#build-from-the-windows-workspace), Rust 1.98
 .\apps\violethue\tools\test.ps1 -Full -Lint
 ```
 
-The first command fetches the [pinned port and SDK](tools/prepare.py), builds Ladybird and the bridge, cross-compiles the client, validates the package and runs an offline ARM64 interaction test. Keep the Docker volume for later builds. After Rust changes use `-Step Client`, then `-Step Package`. Run the full build again for changes to the engine or bridge. Output goes to `apps/violethue/build/violethue.vbdl`. The standard release process only packages the lightweight version.
+The first command fetches the [pinned port and SDK](tools/prepare.py), builds Ladybird and the bridge, cross-compiles the client, validates the package and runs an offline ARM64 interaction test. Keep the Docker volume for later builds. After Rust changes use `-Step Client`, then `-Step Package`. Run the full build again for changes to the engine or bridge. Output goes to `apps/violethue/build/violethue.vbdl`. The final step collects the engine sources and notices. Run `-Step Sources` separately to refresh them for a [release](RELINK.md#for-maintainers).
 
 ## Run in a separate Windows emulator profile
 
-Save your current guest ID first if you plan to return to that disk. Run `python -m vdev.mainline build --loader` for the standard profile. If your workspace supports `--handset-memory`, add that flag to test with the Moto G Play 2024 app pool and process slots. The guest builder prints a new ID. Substitute it below.
+Use the [release bundle](https://github.com/JSuttHoops/VioletHue/releases/latest/download/violethue.vbdl) at `apps/violethue/build/violethue.vbdl` or build it above. Save your current guest ID first if you plan to return to that disk. Run `python -m vdev.mainline build --loader` for the standard profile. If your workspace supports `--handset-memory`, add that flag to test with the Moto G Play 2024 app pool and process slots. The guest builder prints a new ID. Substitute it below.
 
 ```powershell
 .\violet.cmd emulator stop

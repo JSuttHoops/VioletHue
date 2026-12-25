@@ -105,6 +105,7 @@ pub enum Action {
     Settings,
     Shield,
     ToggleProtection(Filter),
+    ToggleSite(String),
     Pref(Pref),
     Providers,
     Provider(Provider),
@@ -223,6 +224,7 @@ pub struct Browser<E: Engine> {
 
 impl<E: Engine> Browser<E> {
     pub fn new(mut engine: E, prefs: Profile) -> Self {
+        engine.set_allowed_sites(&prefs.allowed_sites);
         engine.set_protection(prefs.protection);
         let reduced = prefs.reduced_motion;
         Self {
@@ -349,6 +351,7 @@ impl<E: Engine> Browser<E> {
                 let committed = library.profile().clone();
                 let cleanup = committed == self.prefs;
                 self.prefs = committed;
+                self.engine.set_allowed_sites(&self.prefs.allowed_sites);
                 self.engine.set_protection(self.prefs.protection);
                 self.alert(if cleanup {
                     "Saved · Cleanup incomplete"
@@ -498,8 +501,26 @@ impl<E: Engine> Browser<E> {
             }
         }
         match msg {
+            Message::Article(url, source) => {
+                if !t.script
+                    || t.status != Status::Ready
+                    || (!url.is_empty() && address::validated(&url).as_deref() != Some(t.url()))
+                {
+                    return;
+                }
+                self.engine.script_article(id, url, source);
+                if let Some(y) = t.current().reader_scroll {
+                    if self.engine.reader_available(id) {
+                        self.engine
+                            .send(id, Request::Reader(Some(y), self.prefs.reading));
+                    } else {
+                        t.set_reader(None);
+                    }
+                }
+            }
             Message::ScriptPage(url) => self.use_scripts(id, url),
             Message::Started => {
+                self.engine.script_article(id, String::new(), None);
                 if t.status != Status::Stopped {
                     t.start(self.now);
                 }
@@ -511,6 +532,9 @@ impl<E: Engine> Browser<E> {
                     t.status = Status::Failed("Unsupported destination");
                     return;
                 };
+                if url != t.url() {
+                    self.engine.script_article(id, String::new(), None);
+                }
                 t.commit_location(url);
             }
             Message::Title(s) => t.set_title(&s),
@@ -518,7 +542,9 @@ impl<E: Engine> Browser<E> {
                 if t.loading() {
                     t.status = Status::Ready;
                     if let Some(offset) = t.current().reader_scroll {
-                        if self.engine.reader_available(id) {
+                        if t.script {
+                            self.engine.send(id, Request::InspectArticle);
+                        } else if self.engine.reader_available(id) {
                             self.engine
                                 .send(id, Request::Reader(Some(offset), self.prefs.reading));
                         } else {

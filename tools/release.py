@@ -1,5 +1,6 @@
-"""Build the ARM64 executable and matching LGPL materials locally. Never publish."""
+"""Stage the tested Full bundle and source materials. Never publish."""
 
+import argparse
 import hashlib
 import os
 import shutil
@@ -22,6 +23,9 @@ ARCHIVE = "ffmpeg.tar.xz"
 SOURCE = "violethue-source.zip"
 BINARY = "violethue-aarch64.elf"
 NOTICE = "NOTICES.txt"
+BUNDLE = "violethue.vbdl"
+ENGINE_SOURCE = "violethue-engine-source.tar.gz"
+ENGINE_NOTICE = "ENGINE-NOTICES.txt"
 
 
 def copy_tracked(root, dest, paths):
@@ -91,7 +95,7 @@ def write_notices(kit, texts):
             out.write("\n=== " + ", ".join(names) + " ===\n\n" + body + "\n")
 
 
-def assemble(kit):
+def assemble(kit, full=True):
     prepare.verify(SDK, prepare.REVISION)
     prepare.verify(PARSER, prepare.PARSER)
     index, texts = notices.inventory()
@@ -126,7 +130,11 @@ def assemble(kit):
             "tools/cc.cmd",
             "tools/cc.py",
             "tools/filter_lists.py",
-            "tools/full/probe.rs",
+            "tools/full",
+            "tools/build-full.ps1",
+            "bridge",
+            "JAVASCRIPT.md",
+            "GUIDE.md",
         ],
     )
     sdk = kit / "build/sdk"
@@ -157,6 +165,32 @@ def assemble(kit):
             "Libraries/LibWeb/MathML/TagNames.h",
         ],
     )
+    if full:
+        port = APP / "build/port"
+        prepare.verify(port, "87027179b20eb77ca7313b6fac64d8f5db18805b")
+        copy_tracked(
+            port,
+            kit / "build/port",
+            [
+                "shim",
+                "scripts",
+                "patches",
+                "docker",
+                "README.md",
+                "manifest.txt",
+                "chrome",
+            ],
+        )
+        copy_tracked(
+            SDK,
+            sdk,
+            [
+                "tools/vbundle.py",
+                "tools/build_python.py",
+                "tools/build_initfs.py",
+                "runtime/open/bundle.rs",
+            ],
+        )
     (kit / "build/media").mkdir()
     shutil.copyfile(source, kit / "build/media" / ARCHIVE)
     (kit / "UPSTREAM.txt").write_text(
@@ -164,6 +198,14 @@ def assemble(kit):
         f"{media.FILES[ARCHIVE][0]} {media.FILES[ARCHIVE][1]}\n",
         encoding="utf-8",
     )
+    if full:
+        texts[(APP / "build" / ENGINE_NOTICE).read_text(encoding="utf-8")] = [
+            "Ladybird and engine dependencies"
+        ]
+        with (kit / "UPSTREAM.txt").open("a", encoding="utf-8") as f:
+            f.write(
+                "Violet Ladybird 87027179b20eb77ca7313b6fac64d8f5db18805b\nLadybird engine 21702e463c62b3d82f1994be8726c43689713f33\n"
+            )
     write_notices(kit, texts)
     subprocess.run(
         [
@@ -201,35 +243,86 @@ def archive_source(kit, output):
                 archive.write(path, path.relative_to(kit))
 
 
+def lightweight(kit, stage):
+    # Keep the build tools out of the archive. Use the prepared Zig installs.
+    shutil.copyfile(media.OUT / "zig.whl", kit / "build/media/zig.whl")
+    env = dict(
+        os.environ,
+        CARGO_NET_OFFLINE="true",
+        CC_aarch64_unknown_linux_musl=str(APP / "tools/cc.cmd"),
+        AR_aarch64_unknown_linux_musl=str(APP / "tools/ar.cmd"),
+    )
+    subprocess.run([sys.executable, "tools/relink.py"], cwd=kit, env=env, check=True)
+    exe = kit / "build" / BINARY
+    if exe.stat().st_size > STORE_LIMIT:
+        raise ValueError("Executable exceeds the Store limit")
+    if os.fsencode(kit) in exe.read_bytes():
+        raise ValueError("Build directory leaked into executable")
+    shutil.copyfile(exe, stage / BINARY)
+
+
+def full_bundle(stage):
+    build = APP / "build"
+    shutil.copyfile(build / BUNDLE, stage / BUNDLE)
+    output = subprocess.check_output(
+        [sys.executable, SDK / "tools/vbundle.py", "--inspect", stage / BUNDLE],
+        text=True,
+    )
+    if (
+        output.splitlines()
+        != (build / "violethue-inspect.txt").read_text(encoding="utf-8").splitlines()
+    ):
+        raise ValueError("Bundle changed since the ARM64 package probe")
+    for required in (
+        "; 0 bad",
+        "entrypoint: bin/violethue",
+        "libexec/ladybird-render",
+        "lib/libviolet_webview.so",
+        "lib/liblagom-web.so",
+    ):
+        if required not in output:
+            raise ValueError(f"Missing {required}")
+    data = (stage / BUNDLE).read_bytes()
+    if any(os.fsencode(p) in data for p in (APP, Path.home())):
+        raise ValueError(
+            "Private build path in bundle. Rebuild the client with path remapping."
+        )
+    with tarfile.open(build / ENGINE_SOURCE, "r:gz") as sources:
+        names = {Path(n).name for n in sources.getnames()}
+        if not {
+            "ladybird.tar.gz",
+            ENGINE_NOTICE,
+            "ffmpeg-ffmpeg-n9.0.2.tar.gz",
+            "libunistring-1.2.tar.xz",
+            "libidn2-2.3.7.tar.gz",
+        }.issubset(names):
+            raise ValueError("Missing engine source or notices")
+    shutil.copyfile(build / ENGINE_SOURCE, stage / ENGINE_SOURCE)
+
+
 def main():
-    dest = APP / "build/release"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--lightweight",
+        action="store_true",
+        help="Build the separate standalone ELF instead",
+    )
+    full = not parser.parse_args().lightweight
+    dest = APP / ("build/release-full" if full else "build/release-lightweight")
     with (
         tempfile.TemporaryDirectory(dir=APP / "build") as tmp,
         tempfile.TemporaryDirectory(prefix="hue-") as work,
     ):
         stage = Path(tmp)
         kit = Path(work)
-        assemble(kit)
+        if full:
+            full_bundle(stage)
+        assemble(kit, full)
         archive_source(kit, stage / SOURCE)
-        # Keep the build tools out of the archive. Use the prepared Zig installs.
-        shutil.copyfile(media.OUT / "zig.whl", kit / "build/media/zig.whl")
-        env = dict(
-            os.environ,
-            CARGO_NET_OFFLINE="true",
-            CC_aarch64_unknown_linux_musl=str(APP / "tools/cc.cmd"),
-            AR_aarch64_unknown_linux_musl=str(APP / "tools/ar.cmd"),
-        )
-        subprocess.run(
-            [sys.executable, "tools/relink.py"], cwd=kit, env=env, check=True
-        )
-        exe = kit / "build" / BINARY
-        if exe.stat().st_size > STORE_LIMIT:
-            raise ValueError("Executable exceeds the Store limit")
-        if os.fsencode(kit) in exe.read_bytes():
-            raise ValueError("Build directory leaked into executable")
-        shutil.copyfile(exe, stage / BINARY)
+        if not full:
+            lightweight(kit, stage)
         shutil.copyfile(kit / NOTICE, stage / NOTICE)
-        outputs = [BINARY, SOURCE, NOTICE]
+        outputs = ([BUNDLE, ENGINE_SOURCE] if full else [BINARY]) + [SOURCE, NOTICE]
         with (stage / "SHA256SUMS").open("w", encoding="ascii", newline="\n") as checks:
             for name in outputs:
                 with (stage / name).open("rb") as stream:

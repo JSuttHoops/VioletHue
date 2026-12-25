@@ -40,6 +40,7 @@ pub enum Request {
     Resize(i32),
     Tap(i32, i32),
     InspectLink(i32, i32),
+    InspectArticle,
     Scroll(i32, i32, i32, i32),
     Zoom(i32, i32, f64),
     Text(String),
@@ -53,6 +54,7 @@ pub type SiteLinks = std::sync::Arc<[(String, String)]>;
 #[derive(Debug)]
 pub enum Message {
     ScriptPage(String),
+    Article(String, Option<Box<str>>),
     SiteMenu(SiteLinks),
     Started,
     Location(String),
@@ -86,12 +88,14 @@ pub trait Engine {
         self.close(id);
     }
     fn set_lightweight(&mut self, _id: Id, _on: bool) {}
+    fn set_allowed_sites(&mut self, _sites: &[String]) {}
     fn set_protection(&mut self, _policy: engine::shield::Protection) {}
     fn blocked_count(&self) -> u64 {
         0
     }
     /// A successful paint replaces every pixel of the viewport.
     const OPAQUE_FRAME: bool = false;
+    fn script_article(&mut self, _id: Id, _url: String, _source: Option<Box<str>>) {}
     fn reader_available(&self, _id: Id) -> bool {
         false
     }

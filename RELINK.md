@@ -2,7 +2,13 @@
 
 The ARM64 browser statically links FFmpeg 8.1.4 under [LGPL 2.1 or later](engine/LICENSE-FFmpeg). You can modify FFmpeg and relink the app for your own use. You may reverse engineer the linked work to debug those changes.
 
-## From a release
+## Full bundle
+
+The standard release is `violethue.vbdl`. Download the matching source archives, notices and checksums from the [same release](https://github.com/JSuttHoops/VioletHue/releases). The app source ZIP includes the native player and Violet Ladybird port. The engine tarball includes Ladybird sources, engine crates and notices, musl, FFmpeg 9.0.2 and other library sources. The FFmpeg overlay and patches are under `Meta/CMake/vcpkg/overlay-ports/ffmpeg` inside `ladybird.tar.gz`. The player and engine use different FFmpeg builds.
+
+To rebuild Full, use a fresh checkout of the release tag and the [Windows instructions](JAVASCRIPT.md#build-on-windows). Build the engine first. For changes to the native player, run the custom FFmpeg command below from that checkout, then run `tools/build-full.ps1 -Step Client` and `-Step Package`. To replace the dynamic codec libraries, put ABI-compatible builds in the Docker volume at `/workspace/build/stage/lib` under the same SONAMEs and rerun the package step. The bundle runs its ARM64 tests before replacing the output.
+
+## Standalone player from a release
 
 Verify the files against `SHA256SUMS`. Extract `violethue-source.zip` to a short path on Windows. Use PowerShell in the extracted folder. The archive contains the browser, pinned SDK and parser sources, vendored Cargo dependencies, the original FFmpeg archive, build scripts and notices. You don't need Git, the emulator or a Violet Agent account.
 
@@ -34,4 +40,4 @@ This recompiles the libraries and shim and relinks the browser. The replacement 
 
 From the root of the VioletHue repository, prepare the SDK, Zig and media inputs with `python tools/prepare.py --media`. Install Rust's `rust-docs` component and run `cargo fetch --locked`. Check `python tools/notices.py` and review any dependency changes before regenerating the inventory with `--write`.
 
-Run `python tools/release.py` to build from the same inputs that go into the source archive. It writes local files under `build/release`. Distribute the ELF, `violethue-source.zip`, `NOTICES.txt` and `SHA256SUMS` together with the same release. Include a prominent FFmpeg credit and links to the source archive and notices wherever the binary is offered. The script never publishes.
+Run `tools/build-full.ps1` and then `python tools/release.py`. The release script checks the bundle against its inspection report and stages the Full bundle, both source archives, notices and checksums under `build/release-full`. Distribute all five files together. Use `python tools/release.py --lightweight` for the separate ELF in `build/release-lightweight`. Neither command publishes to GitHub.

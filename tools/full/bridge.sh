@@ -13,7 +13,7 @@ sed -i -e '/^#include <LibWebView\/HeadlessWebView.h>/i #include <LibWebView/Con
        -e '/^    void set_text_input_callback(/i #include "context.inc"' build/hue-bridge/violet_webview.cpp
 printf '\n' >> build/hue-bridge/violet_webview.cpp
 cat /app/bridge/hue.inc /app/bridge/history.inc >> build/hue-bridge/violet_webview.cpp
-# Keep the embedding shim within the existing three 64 KiB bundle chunks.
+# Minimize shim size. Each additional bundle chunk costs 64 KiB.
 # Violet stages updates in a single free run while the old version is live.
 cmake -S build/hue-bridge -B build/hue-shim -G Ninja \
     -DCMAKE_BUILD_TYPE=Release \

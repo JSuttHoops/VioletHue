@@ -81,6 +81,15 @@ fn compile_index(sdk: &Path, out: &Path) {
     ] {
         *hosts.entry(domain.to_owned()).or_default() |= ADS | DOCUMENT;
     }
+    // Generate both representations from the same merged SDK and EasyList set.
+    // Only Full references the text file, so the compact ELF keeps just hashes.
+    let mut domains = String::new();
+    for (domain, flags) in &hosts {
+        domains.push(char::from(b'0' + *flags as u8));
+        domains.push_str(domain);
+        domains.push('\n');
+    }
+    fs::write(out.join("shield-domains.txt"), domains).unwrap();
     let mut rows: Vec<_> = hosts
         .iter()
         .map(|(domain, flags)| {
@@ -120,7 +129,10 @@ pub fn build(manifest: &Path, out: &Path, source: String) {
     hook(
         &mut net,
         "fn load_inner(",
-        "pub fn load_inner(policy: Protection,",
+        r#"pub fn load_inner(policy: Protection, start:&Url, kind:ResourceKind, use_cache:bool, referer_origin:Option<&Url>, cancel:Option<&Arc<AtomicU64>>, generation:u64) -> io::Result<LoadedPage> {
+    load_for_sites(&[],policy,start,kind,use_cache,referer_origin,cancel,generation)
+}
+pub fn load_for_sites(allowed:&[String],policy: Protection,"#,
     );
     for cache in ["true", "false"] {
         hook(
@@ -137,9 +149,12 @@ pub fn build(manifest: &Path, out: &Path, source: String) {
     hook(
         &mut net,
         "fn exchange_with_redirects(",
-        "fn exchange_with_redirects(policy: Protection,",
+        "fn exchange_with_redirects(policy: Protection, allowed:&[String],",
     );
-    for (method, policy) in [("GET", "policy"), ("POST", "Protection::default()")] {
+    for (method, policy) in [
+        ("GET", "policy,allowed"),
+        ("POST", "Protection::default(),&[]"),
+    ] {
         hook(
             &mut net,
             &format!("exchange_with_redirects(\n        start,\n        \"{method}\""),
@@ -150,14 +165,14 @@ pub fn build(manifest: &Path, out: &Path, source: String) {
         &mut net,
         "fn validate_redirect(",
         r#"fn validate_redirect(current: &Url, location: &str, private: bool, kind: ResourceKind) -> io::Result<(Url, usize, bool)> {
-    checked_redirect(Protection::default(), current, location, private, kind)
+    checked_redirect(Protection::default(), &[], current, location, private, kind)
 }
-fn checked_redirect(policy: Protection,"#,
+fn checked_redirect(policy: Protection, allowed:&[String],"#,
     );
     hook(
         &mut net,
         "validate_redirect(&url, location, started_private, kind)?",
-        "checked_redirect(policy, &url, location, started_private, kind)?",
+        "checked_redirect(policy, allowed, &url, location, started_private, kind)?",
     );
     hook(
         &mut net,
@@ -171,12 +186,12 @@ pub fn fetch_filtered(policy: Protection,"#,
     hook(
         &mut net,
         "kind.is_subresource() && privacy::is_blocked_subresource(start)",
-        "policy.blocks(start, kind)",
+        "policy.for_host(start.host(),allowed).blocks(start, kind)",
     );
     hook(
         &mut net,
         "kind.is_subresource() && privacy::is_blocked_subresource(&next)",
-        "policy.blocks(&next, kind)",
+        "policy.for_host(next.host(),allowed).blocks(&next, kind)",
     );
     hook(
         &mut net,
@@ -195,17 +210,17 @@ pub fn fetch_filtered(policy: Protection,"#,
     hook(
         &mut net,
         "initial_method == \"GET\" && !kind.is_subresource()",
-        "policy.clean() && initial_method == \"GET\" && !kind.is_subresource()",
+        "policy.for_host(start.host(),allowed).clean() && initial_method == \"GET\" && !kind.is_subresource()",
     );
     hook(
         &mut net,
         "if !kind.is_subresource() {\n        let (cleaned",
-        "if policy.clean() && !kind.is_subresource() {\n        let (cleaned",
+        "if policy.for_host(next.host(),allowed).clean() && !kind.is_subresource() {\n        let (cleaned",
     );
     hook(
         &mut net,
         "let cache_key = url.document();",
-        "let cache_key = policy.cache_key(&url, kind);",
+        "let cache_key = policy.page_cache_key(&url, kind, allowed);",
     );
     hook(
         &mut net,
@@ -219,7 +234,7 @@ pub fn fetch_filtered(policy: Protection,"#,
             if final_key != start.document() {
                 cache::put(final_key, entry, ttl);
             }"#,
-        r#"let final_key = policy.cache_key(&url, kind);
+        r#"let final_key = policy.page_cache_key(&url, kind, allowed);
             if final_key != cache_key {
                 cache::put(final_key, entry.clone(), ttl);
             }

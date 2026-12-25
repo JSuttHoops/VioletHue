@@ -531,6 +531,39 @@ impl Ui<'_> {
             Some(policy.enabled),
         );
         self.c.fill(R(43, top + 271, W - 43, top + 273), RULE);
+        let site = a
+            .tabs
+            .current()
+            .filter(|t| t.current().offline.is_none())
+            .and_then(|t| crate::address::site(t.url()));
+        if let Some(host) = site {
+            let action = Action::ToggleSite(host.clone());
+            let enabled = policy.enabled && !a.prefs.allowed_sites.contains(&host);
+            let r = R(28, top + 278, W - 28, top + 394);
+            if policy.enabled {
+                if self.pressed(&action) {
+                    self.c.round_rect(r, 25., LILAC);
+                }
+                self.hit(r, action);
+            }
+            self.left(
+                "Block on this site",
+                46,
+                top + 314,
+                508,
+                medium(self.size(30), if policy.enabled { INK } else { MUTED }),
+            );
+            self.left(&host, 46, top + 361, 511, regular(self.size(23), MUTED));
+            self.toggle(top + 337, enabled, policy.enabled);
+        } else {
+            self.mid(
+                "Open a website to change its exception.",
+                W / 2,
+                top + 337,
+                W - 66,
+                regular(self.size(24), MUTED),
+            );
+        }
         let options = [
             (
                 Filter::Ads,
@@ -564,8 +597,8 @@ impl Ui<'_> {
             ),
         ];
         for (i, (option, title, explanation, enabled)) in options.into_iter().enumerate() {
-            let y = top + 354 + i as i32 * 138;
-            let r = R(28, y - 65, W - 28, y + 65);
+            let y = top + 457 + i as i32 * 116;
+            let r = R(28, y - 55, W - 28, y + 55);
             let action = Action::ToggleProtection(option);
             if policy.enabled {
                 if self.pressed(&action) {
@@ -586,9 +619,9 @@ impl Ui<'_> {
         self.c.fill(R(43, top + 986, W - 43, top + 988), RULE);
         let blocked = a.engine.blocked_count();
         let count = if blocked == 1 {
-            "1 request blocked this session".to_string()
+            "1 block recorded this session".to_string()
         } else {
-            format!("{blocked} requests blocked this session")
+            format!("{blocked} blocks recorded this session")
         };
         self.mid(
             &count,

@@ -2,6 +2,7 @@
 //! subscriptions and callbacks never cross threads. A new reply channel per
 //! view also isolates late events when the same tab is restored.
 use super::super::ScriptState;
+use super::filters::Filters;
 use super::{Frame, Id, Ladybird, Message, Request};
 use engine::violet::{Canvas, Rect};
 use std::sync::{
@@ -23,6 +24,7 @@ enum Control {
     ),
     Remove(Id, bool),
     Trim,
+    Policy(Filters),
 }
 
 struct Slot {
@@ -44,6 +46,7 @@ pub(in crate::web) struct Scripts {
     thread: Option<std::thread::JoinHandle<()>>,
     startup: Option<Receiver<Result<(), &'static str>>>,
     slot: Option<Slot>,
+    filters: Filters,
 }
 
 impl Drop for Scripts {
@@ -59,16 +62,33 @@ impl Drop for Scripts {
 }
 
 impl Scripts {
+    pub(in crate::web) fn configure(
+        &mut self,
+        policy: engine::shield::Protection,
+        sites: &[String],
+    ) {
+        if self.filters.policy == policy && self.filters.sites == sites {
+            return;
+        }
+        self.filters = Filters {
+            policy,
+            sites: sites.to_vec(),
+        };
+        if let Some(tx) = &self.control {
+            let _ = tx.send(Control::Policy(self.filters.clone()));
+        }
+    }
     pub(in crate::web) fn start(&mut self) {
         if self.state != ScriptState::Off {
             return;
         }
+        let filters = self.filters.clone();
         let (tx, rx) = mpsc::channel();
         let (ready, status) = mpsc::channel();
         match std::thread::Builder::new()
             .name("ladybird".into())
             .stack_size(4 << 20)
-            .spawn(move || run(rx, ready))
+            .spawn(move || run(rx, ready, filters))
         {
             Ok(thread) => {
                 self.thread = Some(thread);
@@ -226,12 +246,12 @@ struct Active {
     events: SyncSender<Vec<(Id, Message)>>,
 }
 
-fn run(rx: Receiver<Control>, ready: Sender<Result<(), &'static str>>) {
+fn run(rx: Receiver<Control>, ready: Sender<Result<(), &'static str>>, mut filters: Filters) {
     let mut web = Ladybird::default();
     let height = crate::browser::PAGE_H;
     // A blank, hidden view brings up the renderer and its helpers without
     // a speculative request, history entry or site-specific script.
-    if !web.create(0, height) {
+    if !web.initialize() || !filters.apply(None) || !web.create(0, height) {
         let _ = ready.send(Err(web.startup_error()));
         return;
     }
@@ -277,6 +297,13 @@ fn run(rx: Receiver<Control>, ready: Sender<Result<(), &'static str>>) {
                 }
                 continue;
             }
+            Ok(Control::Policy(next)) => {
+                if !next.apply(Some(&filters)) {
+                    return;
+                }
+                filters = next;
+                continue;
+            }
             Ok(Control::Trim) => {
                 if active.is_none() {
                     web.close(0);
@@ -295,7 +322,8 @@ fn run(rx: Receiver<Control>, ready: Sender<Result<(), &'static str>>) {
             web.send(v.id, cmd);
         }
         // A single outstanding batch bounds work when the app loses focus.
-        if batch.is_empty() {
+        let fresh = batch.is_empty();
+        if fresh {
             web.pump(&mut batch);
             if batch.iter().any(|(_, m)| matches!(m, Message::Damage))
                 && let Some(view) = web.views.get(&v.id)
@@ -307,6 +335,20 @@ fn run(rx: Receiver<Control>, ready: Sender<Result<(), &'static str>>) {
                     surface.clear();
                 } else {
                     std::mem::swap(&mut sink.frame.pixels, &mut surface.pixels);
+                }
+            }
+        }
+        if fresh {
+            for (_, message) in &mut batch {
+                if let Message::Article(url, source) = message {
+                    *source = source.take().and_then(|html| {
+                        super::super::portable::extract_script_article(
+                            url,
+                            &html,
+                            filters.policy,
+                            &filters.sites,
+                        )
+                    });
                 }
             }
         }

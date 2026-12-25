@@ -171,6 +171,19 @@ pub fn classify(s: &str) -> Intent {
     Intent::Search(s.to_string())
 }
 
+/// Match Ladybird's exact top-level hostname, including subdomains, without a port.
+pub fn site(input: &str) -> Option<String> {
+    let url = Url::parse(input).ok()?;
+    if !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+    {
+        return None;
+    }
+    let host = url.host_str()?.trim_end_matches('.');
+    (!host.is_empty() && host.len() <= 253 && !host.contains(['*', '%'])).then(|| host.to_owned())
+}
+
 pub fn host(s: &str) -> String {
     if local(s).is_some() {
         return "VioletHue · On device".into();

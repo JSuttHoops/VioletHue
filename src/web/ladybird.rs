@@ -8,6 +8,7 @@ use super::{
     frame::{Frame, WIDTH},
 };
 use crate::address;
+mod filters;
 mod worker;
 use ffi::*;
 use std::{
@@ -133,6 +134,24 @@ unsafe extern "C" fn location(raw: State, p: *const c_char, n: usize) {
             s.frame.clear();
             s.emit(Message::Error("Unsupported destination"));
         }
+    });
+}
+unsafe extern "C" fn blocked(n: usize) {
+    engine::shield::Protection::record_native_block(n);
+}
+unsafe extern "C" fn article(raw: State, p: *const c_char, n: usize) {
+    // SAFETY: the shim lends the document fragment only through this callback.
+    let data = if p.is_null() || n > 512 * 1024 {
+        ""
+    } else {
+        std::str::from_utf8(unsafe { std::slice::from_raw_parts(p.cast(), n) }).unwrap_or("")
+    };
+    let (url, html) = data.split_once('\n').unwrap_or_default();
+    with_sink(raw, |sink| {
+        sink.emit(Message::Article(
+            url.to_owned(),
+            (!html.is_empty()).then(|| html.into()),
+        ))
     });
 }
 unsafe extern "C" fn title(raw: State, p: *const c_char, n: usize) {
@@ -286,7 +305,7 @@ impl Ladybird {
         ];
         let config = Config {
             size: std::mem::size_of::<Config>() as u32,
-            flags: MEMORY_ONLY | NO_REMOTE_LISTS,
+            flags: MEMORY_ONLY,
             resources: c"/apps/violethue/share/Lagom".as_ptr(),
             libexec: c"/apps/violethue/libexec".as_ptr(),
             data: c"/data/violethue/profile".as_ptr(),
@@ -369,7 +388,7 @@ impl Ladybird {
             return false;
         };
         unsafe {
-            hue_watch(p, found, icon, link);
+            hue_watch(p, found, icon, link, article, blocked);
             violet_webview_set_text_input_callback(p, Some(keyboard));
             violet_webview_set_notice_callback(p, Some(notice));
         }
@@ -383,7 +402,7 @@ impl Ladybird {
         let p = view.handle.as_ptr();
         if !matches!(
             request,
-            Request::Visible(_) | Request::Focus(_) | Request::Resize(_)
+            Request::InspectArticle | Request::Visible(_) | Request::Focus(_) | Request::Resize(_)
         ) {
             // Any user navigation or interaction preempts automatic restoration.
             view.sink.borrow_mut().resume = None;
@@ -466,6 +485,7 @@ impl Ladybird {
                     violet_webview_mouse_down(p, x, y);
                     violet_webview_mouse_up(p, x, y);
                 }
+                Request::InspectArticle => hue_article(p),
                 Request::InspectLink(x, y) => hue_inspect_link(p, x, y),
                 Request::Scroll(x, y, dx, dy) => violet_webview_scroll(p, x, y, dx, dy),
                 Request::Zoom(x, y, d) => violet_webview_pinch(p, x, y, d.clamp(-0.5, 0.5)),

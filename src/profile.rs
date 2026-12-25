@@ -2,6 +2,8 @@
 use crate::address::{self, Provider};
 use serde::{Deserialize, Serialize};
 
+const SITE_LIMIT: usize = 128;
+
 pub const PIN_LIMIT: usize = 64;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -19,6 +21,8 @@ pub struct Profile {
     pub provider: Option<Provider>,
     pub searx_endpoint: Option<String>,
     pub reading: crate::reading::Reading,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub allowed_sites: Vec<String>,
     pub protection: engine::shield::Protection,
     pub reduced_motion: bool,
     pub solid_sheets: bool,
@@ -31,6 +35,7 @@ impl Default for Profile {
             provider: Some(Provider::DuckDuckGo),
             searx_endpoint: None,
             reading: Default::default(),
+            allowed_sites: vec![],
             protection: Default::default(),
             reduced_motion: false,
             solid_sheets: false,
@@ -54,6 +59,11 @@ impl Profile {
             .as_deref()
             .and_then(address::searx_endpoint);
         let mut seen = std::collections::HashSet::new();
+        p.allowed_sites
+            .retain(|host| address::site(&format!("https://{host}/")).as_ref() == Some(host));
+        p.allowed_sites.sort_unstable();
+        p.allowed_sites.dedup();
+        p.allowed_sites.truncate(SITE_LIMIT);
         p.pins.retain_mut(|pin| {
             let Some(url) = address::validated(&pin.url) else {
                 return false;
@@ -67,6 +77,21 @@ impl Profile {
     }
     pub fn encode(&self) -> String {
         serde_json::to_string(self).expect("profile is JSON-safe")
+    }
+    pub fn toggle_site(&mut self, url: &str) -> bool {
+        let Some(host) = address::site(url) else {
+            return false;
+        };
+        match self.allowed_sites.binary_search(&host) {
+            Ok(index) => {
+                self.allowed_sites.remove(index);
+            }
+            Err(index) if self.allowed_sites.len() < SITE_LIMIT => {
+                self.allowed_sites.insert(index, host)
+            }
+            Err(_) => return false,
+        }
+        true
     }
     pub fn pinned(&self, url: &str) -> bool {
         self.pins.iter().any(|p| p.url == url)

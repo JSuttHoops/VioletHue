@@ -4,7 +4,7 @@ The [MIT License](LICENSE) covers VioletHue’s original code. Third-party compo
 
 ## Browser and typography
 
-- The optional [Full build](JAVASCRIPT.md) uses [nskpaun’s Violet Ladybird port](https://github.com/nskpaun/violet-ladybird/tree/87027179b20eb77ca7313b6fac64d8f5db18805b) for its ARM64 build, embedding API and bundle tools. [Ladybird](https://github.com/LadybirdBrowser/ladybird/tree/21702e463c62b3d82f1994be8726c43689713f33) provides LibWebView, LibWeb, LibJS and the helper processes. The build fetches these separately. The Rust inventory covers the app’s Cargo dependencies only.
+- The standard [Full build](JAVASCRIPT.md) uses [nskpaun’s Violet Ladybird port](https://github.com/nskpaun/violet-ladybird/tree/87027179b20eb77ca7313b6fac64d8f5db18805b) for its ARM64 build, embedding API and bundle tools. [Ladybird](https://github.com/LadybirdBrowser/ladybird/tree/21702e463c62b3d82f1994be8726c43689713f33) provides LibWebView, LibWeb, LibJS and the helper processes. The release includes the port bridge and Ladybird engine. See the bundled notices and engine source archive for their dependencies. The Rust inventory covers the app’s Cargo dependencies only.
 
 - [VioletOS Ladybird](https://github.com/Immortal-Protocols/VioletOS/tree/f463ad0a553aa2a6525db57d155348500a086d3d/apps/open/ladybird) provides the native Rust browser, networking, style, layout, article extraction and painting. The Violet SDK provides the on-device UI and fonts. See the [VioletOS notice](engine/LICENSE-VioletOS).
 - [Ladybird](https://github.com/LadybirdBrowser/ladybird) provides the Rust HTML parser and AK bindings. See the [Ladybird notice](engine/LICENSE-Ladybird). [Preparation](tools/prepare.py) pins both source trees. VioletHue adaptations live in this repository.
@@ -15,6 +15,7 @@ The [MIT License](LICENSE) covers VioletHue’s original code. Third-party compo
 ## Ad blocking
 
 - [The EasyList authors](https://easylist.to/) maintain [EasyList and EasyPrivacy](https://github.com/easylist/easylist/tree/2657c4c8684708005658518270308e3f2709cbdc). VioletHue [selects and deduplicates host rules](tools/filter_lists.py), adds local and SDK rules and compiles a compact index. The [adapted list](engine/filters.txt) and compiled filter data use [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) under the [upstream license](https://easylist.to/pages/licence.html).
+- Ladybird uses [adblock-rust](https://github.com/brave/adblock-rust) for network and cosmetic filtering. VioletHue supplies the local rules and site exceptions.
 - [uBlock Origin](https://github.com/gorhill/uBlock/wiki/Strict-blocking) informed navigation blocking. The Rust implementation includes no extension code.
 
 ## CSS layout
@@ -28,6 +29,8 @@ The additional dependencies brought in by this integration are [grid 0.15.0](htt
 VioletOS Ladybird supplies the player, HTTP byte-range reader and FFmpeg adapter under the [VioletOS license](engine/LICENSE-VioletOS). [The build script](tools/media.py) adapts a copy of the shim to limit resolution, stream count and frame formats. It leaves the SDK unchanged.
 
 The ARM64 player statically links selected components of [FFmpeg 8.1.4](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz) under [LGPL 2.1 or later](engine/LICENSE-FFmpeg). [The configuration](tools/media.sh) selects MOV/MP4, H.264, AAC and audio resampling. [Relinking instructions](RELINK.md) explain how to replace FFmpeg and build the browser without the development workspace.
+
+Ladybird dynamically loads FFmpeg 9.0.2 with its own codec configuration. The [engine archive](https://github.com/JSuttHoops/VioletHue/releases/latest/download/violethue-engine-source.tar.gz) includes the FFmpeg source, configuration and Ladybird build recipes. See [RELINK.md](RELINK.md).
 
 ## Graphics and other dependencies
 

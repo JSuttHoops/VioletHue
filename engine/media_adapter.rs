@@ -172,7 +172,7 @@ pub fn filtered_range(policy: Protection,"#,
     hook(
         s,
         "validate_redirect(&url, location, started_private, ResourceKind::Image)?;",
-        r#"checked_redirect(policy, &url, location, started_private, ResourceKind::Image)?;
+        r#"checked_redirect(policy, &[], &url, location, started_private, ResourceKind::Image)?;
             if url.https && !next.https {
                 return Err(io::Error::new(io::ErrorKind::PermissionDenied, "unsafe media redirect"));
             }"#,

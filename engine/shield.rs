@@ -72,6 +72,38 @@ fn matches_host(host: &str, mask: u64) -> bool {
 }
 
 impl Protection {
+    pub fn for_host(mut self, host: &str, allowed: &[String]) -> Self {
+        if allowed
+            .binary_search_by(|s| s.as_str().cmp(host.trim_end_matches('.')))
+            .is_ok()
+        {
+            self.enabled = false;
+        }
+        self
+    }
+
+    pub fn append_native_rules(self, out: &mut String) {
+        use std::fmt::Write;
+        if !self.enabled {
+            return;
+        }
+        let mask = u64::from(self.ads) * ADS | u64::from(self.trackers) * TRACKERS;
+        for row in include_str!(concat!(env!("OUT_DIR"), "/shield-domains.txt")).lines() {
+            let flags = u64::from(row.as_bytes()[0] - b'0');
+            let host = &row[1..];
+            if flags & mask != 0 {
+                writeln!(out, "||{host}^").unwrap();
+            }
+            if self.redirects && flags & DOCUMENT != 0 {
+                writeln!(out, "||{host}^$document").unwrap();
+            }
+        }
+    }
+
+    pub fn record_native_block(count: usize) {
+        crate::net::privacy::record_blocked(count as u64);
+    }
+
     pub(crate) fn blocks(self, url: &Url, kind: ResourceKind) -> bool {
         if !self.enabled {
             return false;
@@ -122,6 +154,24 @@ impl Protection {
 
     // A cached redirect must never jump over a newly enabled rule. Include
     // request kind too, since HTML and images have different filter semantics.
+    pub(crate) fn page_cache_key(
+        self,
+        url: &Url,
+        kind: ResourceKind,
+        allowed: &[String],
+    ) -> String {
+        let mut key = self.cache_key(url, kind);
+        if !allowed.is_empty() {
+            // A server may have redirected through any of the disabled sites.
+            // Keep that cache entry private to this exact exception set.
+            use std::hash::{Hash, Hasher};
+            let mut hasher = std::collections::hash_map::DefaultHasher::new();
+            allowed.hash(&mut hasher);
+            key.push_str(&hasher.finish().to_string());
+        }
+        key
+    }
+
     pub(crate) fn cache_key(self, url: &Url, kind: ResourceKind) -> String {
         let bits = if self.enabled {
             u8::from(self.ads)

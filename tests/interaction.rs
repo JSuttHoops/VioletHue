@@ -1402,11 +1402,11 @@ fn ad_blocking_defaults_persist_and_individual_switches_survive_pausing() {
     renderer.draw(&mut a, &mut canvas);
     for (filter, y) in [
         (Filter::Master, 588),
-        (Filter::Ads, 738),
-        (Filter::Trackers, 876),
-        (Filter::Redirects, 1014),
-        (Filter::CleanLinks, 1152),
-        (Filter::Cosmetic, 1290),
+        (Filter::Ads, 841),
+        (Filter::Trackers, 957),
+        (Filter::Redirects, 1073),
+        (Filter::CleanLinks, 1189),
+        (Filter::Cosmetic, 1305),
     ] {
         let action = A::ToggleProtection(filter);
         assert_eq!(a.hits.at(620, y), action);
@@ -1521,4 +1521,45 @@ fn permission_prompt_keeps_an_inflight_request_but_home_releases_it() {
     assert_eq!(a.live_count(), 0);
     a.focus_changed(true);
     assert_eq!(loads(&a), 2);
+}
+
+#[test]
+fn site_switch_follows_the_top_level_host_and_rejects_stale_taps() {
+    let mut app = blank();
+    let id = open(&mut app, "one.test");
+    app.prefs.reduced_motion = true;
+    app.act(A::Shield);
+    Renderer::default().draw(&mut app, &mut Canvas::new(720, 1600));
+    let tap = app.hits.at(620, 721);
+    assert_eq!(tap, A::ToggleSite("one.test".into()));
+    app.act(tap.clone());
+    let prefs = Profile::parse(&app.prefs.encode());
+    assert_eq!(prefs.allowed_sites, ["one.test"]);
+    assert!(prefs.protection.enabled);
+    app.receive(id, Message::Location("https://two.test/".into()));
+    app.act(tap);
+    assert_eq!(app.prefs.allowed_sites, ["one.test"]);
+    assert_eq!(
+        address::site("https://ONE.test.:443/a?b").as_deref(),
+        Some("one.test")
+    );
+    assert!(
+        !prefs
+            .protection
+            .for_host("one.test", &prefs.allowed_sites)
+            .enabled
+    );
+    assert!(
+        prefs
+            .protection
+            .for_host("two.one.test", &prefs.allowed_sites)
+            .enabled
+    );
+    assert!(
+        prefs
+            .protection
+            .for_host("two.test", &prefs.allowed_sites)
+            .enabled
+    );
+    assert!(address::site("violethue://guide").is_none());
 }

@@ -16,12 +16,15 @@ mod device {
     use violethue::{
         browser::{Action, Browser, H, W},
         edit::Key,
-        profile::Profile,
+        library::Library,
         tabs::{Status, Tab},
         ui::Renderer,
         web::{Backend, Engine},
     };
 
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static ADS: AtomicUsize = AtomicUsize::new(0);
+    static CONTROLS: AtomicUsize = AtomicUsize::new(0);
     struct Run {
         app: Browser<Backend>,
         ui: Renderer,
@@ -47,6 +50,14 @@ mod device {
             loop {
                 self.tick();
                 let status = self.tab().status;
+                assert!(
+                    !matches!(
+                        self.app.engine.scripts(),
+                        violethue::web::ScriptState::Failed(_)
+                    ),
+                    "engine failed {:?}",
+                    self.app.engine.scripts()
+                );
                 assert!(!matches!(status, Status::Failed(_)), "{name}: {status:?}");
                 if check(self) {
                     println!("PASS  {name} {:?}", self.clock.elapsed());
@@ -75,7 +86,7 @@ mod device {
     pub fn test() {
         unsafe { violethue::web::prepare_profile() };
         let mut r = Run {
-            app: Browser::new(Backend::new(), Profile::default()),
+            app: Browser::with_library(Backend::new(), Library::open("/tmp/hue-probe").unwrap()),
             ui: Renderer::default(),
             frame: Canvas::new(W as usize, H as usize),
             clock: Instant::now(),
@@ -157,6 +168,82 @@ mod device {
             r.tab().script && label == "Mobile thread"
         });
         r.app.act(Action::Edit);
+        r.text(&format!("{origin}/news"));
+        r.app.key(Key::Enter);
+        r.wait("script request filters and first-party control", |r| {
+            assert_ne!(r.tab().label(), "Allowed");
+            r.tab().script && !r.app.busy() && r.tab().label() == "Protected"
+        });
+        assert_eq!(ADS.load(Ordering::Relaxed), 0);
+        assert!(CONTROLS.load(Ordering::Relaxed) > 0);
+        assert!(r.app.engine.blocked_count() > 0);
+        r.app.act(Action::Menu);
+        r.wait("Reader detects a JavaScript-generated article", |r| {
+            r.app.engine.reader_available(id)
+        });
+        r.app.act(Action::Reader);
+        r.wait("Reader on the same tab", |r| {
+            r.tab().current().reader_scroll.is_some()
+        });
+        r.app.act(Action::Save);
+        assert!(r.app.can_download());
+        r.app.act(Action::ToggleDownload);
+        r.app.act(Action::ConfirmPin);
+        let library = Library::open("/tmp/hue-probe").unwrap();
+        let pin = &library.profile().pins[0];
+        let saved = library.article(pin.offline.unwrap(), &pin.url).unwrap();
+        assert!(
+            saved.contains("island") && !saved.contains("Cash prize") && !saved.contains("<img")
+        );
+        assert_eq!(ADS.load(Ordering::Relaxed), 0);
+        println!("PASS  offline article excludes ad slots and remote pictures");
+        r.app.act(Action::Reader);
+        r.wait("return from Reader to protected JS page", |r| {
+            r.tab().script
+                && !r.app.busy()
+                && r.tab().label() == "Protected"
+                && r.tab().current().reader_scroll.is_none()
+        });
+        r.app.act(Action::Shield);
+        r.app.act(Action::ToggleSite("127.0.0.1".into()));
+        assert_eq!(
+            Library::open("/tmp/hue-probe")
+                .unwrap()
+                .profile()
+                .allowed_sites,
+            ["127.0.0.1"]
+        );
+        r.app.act(Action::Reload);
+        r.wait("site exception allows scripts after reload", |r| {
+            !r.app.busy() && r.tab().label() == "Allowed"
+        });
+        assert!(ADS.load(Ordering::Relaxed) >= 2);
+        r.app.act(Action::Shield);
+        r.app.act(Action::ToggleSite("127.0.0.1".into()));
+        assert!(
+            Library::open("/tmp/hue-probe")
+                .unwrap()
+                .profile()
+                .allowed_sites
+                .is_empty()
+        );
+        let before = ADS.load(Ordering::Relaxed);
+        r.app.act(Action::Reload);
+        r.wait("site blocking restored", |r| {
+            !r.app.busy() && r.tab().label() == "Protected"
+        });
+        assert_eq!(ADS.load(Ordering::Relaxed), before);
+        r.app.act(Action::ToggleEngine);
+        r.wait("explicit lightweight mode", |r| {
+            !r.tab().script && !r.app.busy() && r.tab().lightweight
+        });
+        assert_eq!(ADS.load(Ordering::Relaxed), before);
+        r.app.act(Action::ToggleEngine);
+        r.wait("automatic mode restores scripts with blocking", |r| {
+            r.tab().script && !r.app.busy() && r.tab().label() == "Protected"
+        });
+        assert_eq!(ADS.load(Ordering::Relaxed), before);
+        r.app.act(Action::Edit);
         r.text(&format!("{origin}/media"));
         r.app.key(Key::Enter);
         r.wait("large media response reaches the decoder", |r| {
@@ -214,7 +301,37 @@ mod device {
                         let _ = stream.get_mut().write_all(&response);
                         return;
                     }
+                    if path == Some("/ads/photo.jpg") {
+                        ADS.fetch_add(1, Ordering::Relaxed);
+                        let _ = stream
+                            .get_mut()
+                            .write_all(b"HTTP/1.1 204 No Content\r\nConnection: close\r\n\r\n");
+                        return;
+                    }
                     let (mime, body) = match path {
+                        Some("/news") => (
+                            "text/html",
+                            r#"<body><article><h1>The island garden</h1>
+                        <div class="ad-slot">Cash prize</div><img src="/ads/photo.jpg" alt="sponsor"></article>
+                        <script>
+                        const story=document.querySelector("article");
+                        for(let i=0;i<8;i++){
+                            let p=document.createElement('p');
+                            p.textContent="The island garden was planted over many years, in the shelter of the old stone wall. In spring the path winds through wild flowers and opens onto the sea.";
+                            story.appendChild(p);
+                        }
+                        Promise.all(["/ads/banner.js","/tracking/pixel.gif","/control"].map(path=>fetch(path).then(r=>r.ok,()=>false)))
+                          .then(([ad,tracker,ok])=>document.title=!ok?"Error":ad&&tracker?"Allowed":!ad&&!tracker?"Protected":"Partial");
+                        </script></body>"#,
+                        ),
+                        Some("/ads/banner.js" | "/tracking/pixel.gif") => {
+                            ADS.fetch_add(1, Ordering::Relaxed);
+                            ("text/plain", "ad")
+                        }
+                        Some("/control") => {
+                            CONTROLS.fetch_add(1, Ordering::Relaxed);
+                            ("text/plain", "ok")
+                        }
                         Some("/media") => (
                             "text/html",
                             r#"<audio id="clip" preload="auto" src="/silence.wav"></audio>

@@ -2,6 +2,18 @@
 use super::*;
 
 impl<E: Engine> Browser<E> {
+    // Do no article work while browsing or playing a video. Recheck the
+    // active document when a relevant sheet opens, including SPA updates.
+    fn inspect_article(&mut self) {
+        if let Some(t) = self.tabs.current()
+            && t.script
+            && t.status == Status::Ready
+            && t.current().reader_scroll.is_none()
+            && address::site(t.url()).is_some()
+        {
+            self.engine.send(t.id, Request::InspectArticle);
+        }
+    }
     pub(super) fn dismiss(&mut self) {
         if self.keyboard {
             self.act(Action::DismissKeyboard);
@@ -74,7 +86,9 @@ impl<E: Engine> Browser<E> {
                 if let Some(id) = self.tabs.active() {
                     self.change(Panel::Page);
                     let tab = self.tabs.current_mut().unwrap();
-                    if tab.current().offline.is_some() {
+                    if tab.current().offline.is_some()
+                        || (tab.script && tab.current().reader_scroll.is_some())
+                    {
                         self.discard(id);
                         self.select_view(id, true);
                     } else if tab.loading() {
@@ -125,6 +139,7 @@ impl<E: Engine> Browser<E> {
             }
             Menu => {
                 if self.tabs.current().is_some() {
+                    self.inspect_article();
                     self.change(Panel::Menu)
                 } else {
                     self.change(Panel::Settings)
@@ -178,6 +193,7 @@ impl<E: Engine> Browser<E> {
                 self.changed_prefs();
             }
             Save => {
+                self.inspect_article();
                 if let Some(t) = self.tabs.current() {
                     let url = t.url().to_owned();
                     if self.prefs.pinned(&url) {
@@ -245,6 +261,29 @@ impl<E: Engine> Browser<E> {
             }
             Settings => self.change(Panel::Settings),
             Shield => self.change(Panel::Shield),
+            ToggleSite(host) if self.panel == Panel::Shield && self.prefs.protection.enabled => {
+                let Some(tab) = self.tabs.current() else {
+                    return;
+                };
+                if tab.current().offline.is_some()
+                    || address::site(tab.url()).as_ref() != Some(&host)
+                {
+                    return;
+                }
+                if !self.prefs.toggle_site(tab.url()) {
+                    self.alert("Site exception limit reached");
+                    return;
+                }
+                let allowed = self.prefs.allowed_sites.contains(&host);
+                self.changed_prefs();
+                self.persist();
+                if self.prefs.allowed_sites.contains(&host) != allowed {
+                    return;
+                }
+                self.engine.set_allowed_sites(&self.prefs.allowed_sites);
+                // Avoid discarding form edits or silently resubmitting a POST.
+                self.alert("Saved for this site. Reload to apply");
+            }
             ToggleProtection(filter) if self.panel == Panel::Shield => {
                 let policy = &mut self.prefs.protection;
                 if filter != Filter::Master && !policy.enabled {
@@ -331,7 +370,17 @@ impl<E: Engine> Browser<E> {
                         return;
                     }
                     let into = tab.current().reader_scroll.is_none().then_some(0);
+                    let script = tab.script;
+                    let id = tab.id;
                     tab.set_reader(into);
+                    if script {
+                        tab.history_flags = None;
+                        if into.is_none() {
+                            self.pause_view(id);
+                            self.select_view(id, true);
+                            return;
+                        }
+                    }
                     self.change(Panel::Page);
                     self.send(Request::Reader(into, self.prefs.reading));
                 }

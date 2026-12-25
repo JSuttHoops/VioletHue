@@ -1,5 +1,5 @@
 //! Native VioletOS parser, networking, layout, forms and painting.
-mod blocking;
+pub(super) mod blocking;
 mod codecs;
 mod images;
 mod menus;
@@ -292,12 +292,40 @@ fn as_document(text: String, content_type: &str) -> String {
     html
 }
 
+fn page_policy(policy: Protection, allowed: &[String], url: &str) -> Protection {
+    if allowed.is_empty() {
+        return policy;
+    }
+    address::site(url).map_or(policy, |host| policy.for_host(&host, allowed))
+}
+
+#[cfg(feature = "full")]
+pub(super) fn extract_script_article(
+    url: &str,
+    html: &str,
+    policy: Protection,
+    allowed: &[String],
+) -> Option<Box<str>> {
+    let host = address::site(url)?;
+    if html.len() > 512 * 1024 {
+        return None;
+    }
+    let policy = policy.for_host(&host, allowed);
+    engine::register_names();
+    let mut doc = dom::parse(html);
+    if policy.enabled && policy.cosmetic {
+        blocking::hide_slots(&mut doc);
+    }
+    Reader::extract(&doc, html.len()).map(Reader::into_source)
+}
+
 fn read(
     url: &str,
     job: &Arc<AtomicU64>,
     n: u64,
     refresh: bool,
     policy: Protection,
+    allowed: &[String],
     automatic: bool,
 ) -> Result<Delivery, &'static str> {
     let (location, html, site) = if let Some(key) = address::local(url) {
@@ -308,7 +336,8 @@ fn read(
         )
     } else {
         let base = native::Url::parse(url).ok_or("Check this address")?;
-        let response = net::load_inner(
+        let response = net::load_for_sites(
+            allowed,
             policy,
             &base,
             ResourceKind::Html,
@@ -346,6 +375,7 @@ fn read(
     if job.load(Ordering::Relaxed) != n {
         return Err("Stopped");
     }
+    let policy = page_policy(policy, allowed, &location);
     let size = html.len();
     engine::register_names();
     let raw = dom::parse_with_scripting(&html, automatic);
@@ -490,6 +520,9 @@ pub struct Portable {
     #[cfg(feature = "full")]
     scripts: super::ladybird::Scripts,
     protection: Protection,
+    allowed: Arc<[String]>,
+    #[cfg(feature = "full")]
+    article: Option<(Id, String, Reader)>,
     views: BTreeMap<Id, Document>,
     tx: mpsc::SyncSender<DeliveryTo>,
     page_slots: Slots<2>,
@@ -510,6 +543,9 @@ impl Portable {
         let (tx, rx) = mpsc::sync_channel(3);
         Self {
             protection: Protection::default(),
+            allowed: Arc::default(),
+            #[cfg(feature = "full")]
+            article: None,
             #[cfg(feature = "full")]
             scripts: Default::default(),
             views: BTreeMap::new(),
@@ -565,6 +601,7 @@ impl Portable {
                 };
                 let url = view.url.clone();
                 let policy = self.protection;
+                let allowed = self.allowed.clone();
                 let (token, tx) = (view.job.clone(), self.tx.clone());
                 let seq = token.load(Ordering::Relaxed);
                 let result = std::thread::Builder::new()
@@ -573,8 +610,9 @@ impl Portable {
                         if token.load(Ordering::Relaxed) != seq {
                             return;
                         }
-                        let delivery = read(&url, &token, seq, refresh, policy, automatic)
-                            .unwrap_or_else(Delivery::Failure);
+                        let delivery =
+                            read(&url, &token, seq, refresh, policy, &allowed, automatic)
+                                .unwrap_or_else(Delivery::Failure);
                         if token.load(Ordering::Relaxed) == seq {
                             let _ = tx.send(DeliveryTo(id, seq, delivery, slot));
                         }
@@ -630,7 +668,10 @@ impl Portable {
                         .copied()
                         .unwrap_or(0)
                 };
-                view.pictures = images::Window::on_page(&location, self.protection);
+                view.pictures = images::Window::on_page(
+                    &location,
+                    page_policy(self.protection, &self.allowed, &location),
+                );
                 view.url = location.clone();
                 view.scroll(y);
                 self.queue.extend([
@@ -669,7 +710,7 @@ impl Portable {
             let (token, tx) = (view.job.clone(), self.tx.clone());
             let location = view.url.clone();
             let budget = view.pictures.budget();
-            let policy = self.protection;
+            let policy = page_policy(self.protection, &self.allowed, &location);
             if std::thread::Builder::new()
                 .stack_size(3 << 20)
                 .spawn(move || {
@@ -692,10 +733,20 @@ impl Engine for Portable {
             v.lightweight = on;
         }
     }
+    fn set_allowed_sites(&mut self, sites: &[String]) {
+        self.allowed = sites.into();
+        self.set_protection(self.protection);
+    }
     fn set_protection(&mut self, policy: Protection) {
+        #[cfg(feature = "full")]
+        {
+            self.article = None;
+            self.scripts.configure(policy, &self.allowed);
+        }
         self.protection = policy;
         for view in self.views.values_mut() {
-            view.pictures.set_protection(policy);
+            view.pictures
+                .set_protection(page_policy(policy, &self.allowed, &view.url));
         }
     }
     fn blocked_count(&self) -> u64 {
@@ -718,6 +769,7 @@ impl Engine for Portable {
     #[cfg(feature = "full")]
     fn pause(&mut self, id: Id) {
         if self.scripts.owns(id) {
+            self.article = None;
             self.scripts.remove(id, true);
         } else {
             self.close(id);
@@ -731,10 +783,24 @@ impl Engine for Portable {
     const OPAQUE_FRAME: bool = true;
     const CAN_FIND: bool = true;
     const CAN_ZOOM: bool = cfg!(feature = "full");
+    #[cfg(feature = "full")]
+    fn script_article(&mut self, id: Id, url: String, source: Option<Box<str>>) {
+        if self.scripts.owns(id) {
+            self.article = source.map(|s| (id, url, Reader::offline(s)));
+        }
+    }
     fn reader_available(&self, id: Id) -> bool {
+        #[cfg(feature = "full")]
+        if self.article.as_ref().is_some_and(|a| a.0 == id) {
+            return true;
+        }
         self.views.get(&id).is_some_and(|v| v.reader.is_some())
     }
     fn article(&self, id: Id) -> Option<Box<str>> {
+        #[cfg(feature = "full")]
+        if let Some((_, _, reader)) = self.article.as_ref().filter(|a| a.0 == id) {
+            return Some(reader.snapshot());
+        }
         Some(self.views.get(&id)?.reader.as_ref()?.snapshot())
     }
     fn reading_progress(&self, id: Id) -> f32 {
@@ -809,8 +875,27 @@ impl Engine for Portable {
     fn send(&mut self, id: Id, r: Request) {
         #[cfg(feature = "full")]
         if self.scripts.owns(id) {
-            self.scripts.send(r);
-            return;
+            if let Request::Reader(Some(_), _) = &r {
+                let Some((_, url, reader)) = self.article.take() else {
+                    return;
+                };
+                self.scripts.remove(id, true);
+                if !self.create(id, PAGE_H) {
+                    return;
+                }
+                self.serial += 1;
+                let view = self.views.get_mut(&id).unwrap();
+                view.job.store(self.serial, Ordering::Relaxed);
+                view.pictures = images::Window::on_page(
+                    &url,
+                    page_policy(self.protection, &self.allowed, &url),
+                );
+                view.reader = Some(reader);
+                view.url = url;
+            } else {
+                self.scripts.send(r);
+                return;
+            }
         }
         let Some(v) = self.views.get_mut(&id) else {
             return;
@@ -971,7 +1056,12 @@ impl Engine for Portable {
     }
     fn close(&mut self, id: Id) {
         #[cfg(feature = "full")]
-        self.scripts.remove(id, false);
+        {
+            if self.scripts.owns(id) {
+                self.article = None;
+            }
+            self.scripts.remove(id, false);
+        }
         if self.views.remove(&id).is_some() {
             // The last layout may already be waiting on this queue. Disconnect
             // its producers so late deliveries cannot sit in a suspended app.
@@ -984,7 +1074,10 @@ impl Engine for Portable {
         self.scripts.trim();
         net::clear_cache();
         for view in self.views.values_mut().filter(|v| !v.visible) {
-            view.pictures = images::Window::on_page(&view.url, self.protection);
+            view.pictures = images::Window::on_page(
+                &view.url,
+                page_policy(self.protection, &self.allowed, &view.url),
+            );
         }
     }
     fn has_work(&self) -> bool {

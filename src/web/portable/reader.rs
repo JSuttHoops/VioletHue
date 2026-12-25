@@ -90,6 +90,10 @@ pub(super) struct Reader {
 }
 
 impl Reader {
+    #[cfg(feature = "full")]
+    pub(super) fn into_source(self) -> Box<str> {
+        self.source
+    }
     pub(super) fn offline(source: Box<str>) -> Self {
         Self {
             source,

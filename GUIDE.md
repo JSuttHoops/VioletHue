@@ -22,15 +22,15 @@ To use SearXNG, choose it and type or paste the HTTPS root or search URL of a tr
 
 ## Ad blocking
 
-These controls apply to lightweight tabs. Ladybird handles JavaScript tabs through its own network stack.
+**Settings → Ad blocking** starts with all five protections on. To allow a site, turn off **Block on this site** and reload. Turn it back on there to remove the exception. The app saves up to 128 exact hostnames. An exception for `news.example.org` covers HTTP and HTTPS on that host. Other subdomains keep their own settings. The global switch preserves your exceptions and individual choices.
 
-**Settings → Ad blocking** starts with all five protections enabled. Pausing keeps your choices. Changes affect new requests. Reload an open page to rebuild its layout. The session count covers blocked requests, excluding hidden elements.
+- **Ad requests** and **Trackers** filter known hosts and common paths. Ladybird handles JavaScript requests and VioletHue checks lightweight resources and Reader images.
+- **Ad redirects** checks known ad destinations. **Clean links** strips recognized tracking tags on lightweight page requests. Ladybird handles later script navigations itself.
+- **Hide ad spaces** hides marked slots and removes them during Reader extraction. Reload after a change. Existing offline copies stay as saved.
 
-- **Ad requests** and **Trackers** filter images and styles by host and a few specific paths. Blocked candidates leave room for article photos and styles.
-- **Ad redirects** checks direct links and each HTTP redirect against known ad destinations. A blocked page links back to these controls. If a legitimate link fails, turn off this switch, retry and turn it back on.
-- **Clean links** removes recognized tracking parameters from page requests. **Hide ad spaces** removes explicitly marked containers before layout and Reader extraction.
+The session total excludes hidden elements. Ladybird groups repeated blocks by host and resource type on each page. Filters can miss ads served in the same stream as the content. A site can still detect missing browser features after you turn off blocking.
 
-[The matcher](engine/shield.rs) reads a shared, sorted index of 61-bit domain fingerprints and three flags per entry. Builds reject collisions within the list. An unrelated host could theoretically match a fingerprint. The cache separates request kinds and network settings. No background updater runs on the phone.
+[The matcher](engine/shield.rs) reads a shared, sorted index of 61-bit domain fingerprints and three flags per entry. Builds reject collisions within the list. An unrelated host could theoretically match a fingerprint. Ladybird compiles matching domain rules locally. The cache separates request kinds and network settings. No background updater runs on the phone.
 
 VioletHue supports a subset of EasyList and EasyPrivacy. It skips conditional rules it cannot interpret and runs no extension scripts. To refresh the snapshot, review the revision in [filter_lists.py](tools/filter_lists.py), run `python tools/filter_lists.py` from this app directory, inspect the diff, update [credits](CREDITS.md#ad-blocking) and rerun the checks.
 
