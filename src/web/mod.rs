@@ -11,6 +11,7 @@ pub use portable::{fixture_layout, fixture_pictures};
 #[derive(Clone, Debug, PartialEq)]
 pub enum Request {
     Load(String, i32),
+    Offline(String, Box<str>),
     Traverse(i32, String, i32),
     Stop,
     Reload,
@@ -65,6 +66,9 @@ pub trait Engine {
     }
     fn reader_available(&self, _id: Id) -> bool {
         false
+    }
+    fn article(&self, _id: Id) -> Option<Box<str>> {
+        None
     }
     fn reading_progress(&self, _id: Id) -> f32 {
         0.0

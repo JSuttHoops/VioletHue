@@ -1,12 +1,12 @@
 //! Only this module reads the Violet input queue and presents the screen.
 mod input;
 mod metrics;
-use engine::violet::{self, PinchEvent, device::*, store::Journal};
+use engine::violet::{self, PinchEvent, device::*};
 use std::time::Instant;
 use violethue::{
     browser::Browser,
     edit::Key,
-    profile::Profile,
+    library::Library,
     ui::Renderer,
     web::{Backend, Engine},
 };
@@ -62,13 +62,6 @@ fn install_flower() -> &'static str {
     }
 }
 
-fn load_profile() -> (Profile, Journal) {
-    let _ = std::fs::create_dir_all("/data/violethue");
-    let mut journal = Journal::new("violethue/prefs");
-    let prefs = Profile::parse(&journal.load_str(""));
-    (prefs, journal)
-}
-
 fn key(code: u16) -> Option<Key> {
     Some(match code {
         KEY_BACKSPACE => Key::Delete,
@@ -84,11 +77,17 @@ fn key(code: u16) -> Option<Key> {
 }
 pub fn run() -> std::io::Result<()> {
     let engine = Backend::new();
-    let (prefs, mut journal) = load_profile();
     let mut screen = Screen::open()?;
     let mut canvas = screen.canvas();
     let mut input = input::Input::open()?;
-    let mut app = Browser::new(engine, prefs);
+    let mut app = match Library::open("/data/violethue") {
+        Ok(library) => Browser::with_library(engine, library),
+        Err(_) => {
+            let mut app = Browser::new(engine, Default::default());
+            app.alert("Storage unavailable · Browse only");
+            app
+        }
+    };
     let mut painter = Renderer::default();
     let mut samples = metrics::Samples::new();
     let mut pinch = Pinch::new();
@@ -109,11 +108,7 @@ pub fn run() -> std::io::Result<()> {
         app.update(elapsed());
         painter.expire_previews(app.now);
         if std::mem::take(&mut app.save) {
-            let raw = app.prefs.encode();
-            journal.save_str(&raw);
-            if journal.load_str("") != raw {
-                app.alert("Couldn’t write preferences");
-            }
+            app.alert("Storage unavailable · Not saved");
         }
         if std::mem::take(&mut app.install_flower) && app.focused {
             app.alert(install_flower());

@@ -32,6 +32,14 @@ To use SearXNG, choose it and type or paste the HTTPS root or search URL of a tr
 
 VioletHue supports a subset of EasyList and EasyPrivacy. It skips conditional rules it cannot interpret and runs no extension scripts. To refresh the snapshot, review the revision in [filter_lists.py](tools/filter_lists.py), run `python tools/filter_lists.py` from this app directory, inspect the diff, update [credits](CREDITS.md#ad-blocking) and rerun the checks.
 
+## Pins and offline reading
+
+Open **••• → ☆**. **Save pin** keeps the title and address. For a readable article, **Download article** adds the text, captions and links already extracted from the page. This switch starts off for each pin. There is no second web request. To download a link you already pinned, unpin it and pin it again with the switch on.
+
+Tap an offline pin to read it with your Reader settings. The globe opens the original online. Following a link may use the network. A missing or damaged copy shows an error. Removing a pin deletes its download. **Settings → Clear pins** removes all pins and downloads while leaving open tabs alone.
+
+[Library](src/library.rs) reads the existing Violet SDK journal in `/data/violethue/pr.a` and `pr.b`. It waits for [VioletOS storage](https://github.com/Immortal-Protocols/VioletOS/blob/f463ad0a553aa2a6525db57d155348500a086d3d/runtime/open/data.rs) to commit each change, then checks the bytes. Removal also replaces the older slot. Startup repairs interrupted cleanup. Each download lives in its own numbered `.read` file compressed with miniz_oxide. VioletHue limits the extracted body to 96 KiB and the stored record to 112 KiB per pin. It reads a body only when you open it. If the download fails, the app tries to save just the link and tells you what happened.
+
 ## Reader
 
 On supported articles **••• → Reader** opens a local reading layout. The thin line above the toolbar tracks scroll progress. Reading time is an estimate at 220 words per minute. Tap **Aa** for a live preview. Changes apply to all open Readers and persist for future articles. **Reset** restores Paper, Source Serif, 20 px and normal spacing.
@@ -50,7 +58,7 @@ The app embeds unmodified [Source Serif 4 Regular and Semibold](https://github.c
 
 ## How it works
 
-[The engine adapter](engine/lib.rs) compiles the [VioletOS browser’s](https://github.com/Immortal-Protocols/VioletOS/tree/ede6453b139adcd96c446c29d8a8f24e11a552da/apps/open/ladybird) AK strings, URL, raster image and embedded page data modules directly. The [build adapter](engine/build.rs) exposes the stock Reader selection and adds DOM, CSS, image sizing and network hooks to build-time copies of the SDK modules. It leaves the SDK checkout unchanged. The [Ladybird Rust HTML tokenizer and tree builder](https://github.com/LadybirdBrowser/ladybird/tree/c87319cd8b89404aff26d791fb6a2c8007fe1b65/Libraries/LibWeb/HTML/Parser/Rust) come from VioletOS’s own fetch script.
+[The engine adapter](engine/lib.rs) compiles the [VioletOS browser’s](https://github.com/Immortal-Protocols/VioletOS/tree/f463ad0a553aa2a6525db57d155348500a086d3d/apps/open/ladybird) AK strings, URL, raster image and embedded page data modules directly. The [build adapter](engine/build.rs) exposes the stock Reader selection and adds DOM, CSS, image sizing and network hooks to build-time copies of the SDK modules. It leaves the SDK checkout unchanged. The [Ladybird Rust HTML tokenizer and tree builder](https://github.com/LadybirdBrowser/ladybird/tree/c87319cd8b89404aff26d791fb6a2c8007fe1b65/Libraries/LibWeb/HTML/Parser/Rust) come from VioletOS’s own fetch script.
 
 VioletHue implements its own app entry point, touch UI, keyboard, navigation, tab lifetime, preferences and scheduling. It runs in one ARM64 app. It requires neither a modified OS image nor full Hue’s renderer, network and GPU helper executables.
 
@@ -85,6 +93,8 @@ A sleeping tab keeps its title, address, navigation record and offsets. The [dec
 [Page scheduling](src/web/portable.rs) admits up to two concurrent page jobs and one image batch. A waiting tab keeps only its latest destination. The worker limit includes results awaiting delivery. The stock network module can perform parallel subrequests within a job. The [image window](src/web/portable/images.rs) tracks up to eight nearby sources, requests at most two per batch and budgets 6 MiB of retained decoded pixels per live view. Transient decoder allocations and the OS display buffer are separate.
 
 ## Build from the Windows workspace
+
+The SDK is pinned to [VioletOS main at f463ad0a553a](https://github.com/Immortal-Protocols/VioletOS/commit/f463ad0a553aa2a6525db57d155348500a086d3d). Run `python apps/violethue/tools/prepare.py --check-main` to check for newer work upstream. When this project's pin changes, run `python apps/violethue/tools/prepare.py --update-sdk` to move a clean SDK checkout to that exact version. The command leaves the emulator disk alone.
 
 Put this repository in `apps/violethue` and run PowerShell from the directory that contains `violet.cmd`. The project needs Python 3.12 or later, Pillow, Git, the VioletOS development CLI, Rust 1.98 with its ARM64 musl target and the normal Windows Rust build prerequisites. The lint checks also use Ruff, rustfmt and Clippy. The default ARM64 build needs Docker with Linux containers to prepare the media libraries once. The media build script checks both downloads and runs the compiler in a container with networking disabled. Repeat preparation if the SDK or media build changes. Use `cargo test --manifest-path apps/violethue/Cargo.toml --no-default-features` to test the browser without the player.
 

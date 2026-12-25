@@ -1,4 +1,4 @@
-//! Explicit preferences and saved addresses are the only shell data written to disk.
+//! Only preferences and explicit pins go in the journal. Articles live separately.
 use crate::address::{self, Provider};
 use serde::{Deserialize, Serialize};
 
@@ -8,9 +8,11 @@ pub const PIN_LIMIT: usize = 64;
 pub struct Pin {
     pub url: String,
     pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offline: Option<u64>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Profile {
     pub pins: Vec<Pin>,
@@ -38,10 +40,13 @@ impl Default for Profile {
 }
 impl Profile {
     pub fn parse(raw: &str) -> Self {
+        Self::decode(raw).unwrap_or_default()
+    }
+    pub(crate) fn decode(raw: &str) -> Option<Self> {
         if raw.len() > 512 * 1024 {
-            return Self::default();
+            return None;
         }
-        let mut p: Self = serde_json::from_str(raw).unwrap_or_default();
+        let mut p: Self = serde_json::from_str(raw).ok()?;
         // Old profiles used null until the first provider choice.
         p.provider.get_or_insert(Provider::DuckDuckGo);
         p.searx_endpoint = p
@@ -58,7 +63,7 @@ impl Profile {
             seen.insert(pin.url.clone())
         });
         p.pins.truncate(PIN_LIMIT);
-        p
+        Some(p)
     }
     pub fn encode(&self) -> String {
         serde_json::to_string(self).expect("profile is JSON-safe")
@@ -82,6 +87,7 @@ impl Profile {
             Pin {
                 url,
                 title: address::safe_text(title),
+                offline: None,
             },
         );
         true

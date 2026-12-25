@@ -1138,6 +1138,7 @@ dependencies = [
  "engine",
  "image-webp",
  "libc",
+ "miniz_oxide 0.8.9",
  "percent-encoding",
  "resvg",
  "serde",

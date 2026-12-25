@@ -690,6 +690,9 @@ impl Engine for Portable {
     fn reader_available(&self, id: Id) -> bool {
         self.views.get(&id).is_some_and(|v| v.reader.is_some())
     }
+    fn article(&self, id: Id) -> Option<Box<str>> {
+        Some(self.views.get(&id)?.reader.as_ref()?.snapshot())
+    }
     fn reading_progress(&self, id: Id) -> f32 {
         let Some(v) = self.views.get(&id) else {
             return 0.0;
@@ -759,6 +762,22 @@ impl Engine for Portable {
             return;
         };
         match r {
+            Request::Offline(url, source) => {
+                // Zero cancels previous work and excludes this view from image fetches.
+                v.job.store(0, Ordering::Relaxed);
+                v.work = Work::Idle;
+                v.input = None;
+                v.y = 0;
+                v.restore_y = 0;
+                v.layout = Layout::default();
+                v.menus.clear();
+                v.pictures = images::Window::default();
+                v.matches.clear();
+                v.url = url;
+                v.reader = Some(Reader::offline(source));
+                self.queue.retain(|(key, _)| *key != id);
+                self.queue.push((id, Message::Ready));
+            }
             Request::Load(url, y) | Request::Traverse(_, url, y) => self.load(id, url, y, false),
             Request::Reload => {
                 let (url, y) = (

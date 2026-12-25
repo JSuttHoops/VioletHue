@@ -1,6 +1,7 @@
 pub mod address;
 pub mod browser;
 pub mod edit;
+pub mod library;
 #[cfg(feature = "media")]
 mod media;
 pub mod motion;

@@ -13,7 +13,12 @@ impl Ui<'_> {
             p.accent,
         );
         let y = BOTTOM + 70;
-        self.button(Icon::Close, 56, y, 36, p.text, Action::Reader);
+        let offline = tab.current().offline.is_some();
+        if offline {
+            self.button(Icon::Globe, 56, y, 38, p.accent, Action::Reader);
+        } else {
+            self.button(Icon::Close, 56, y, 36, p.text, Action::Reader);
+        }
         let aa = R(109, y - 43, 221, y + 43);
         self.c.round_rect(
             aa,
@@ -30,7 +35,9 @@ impl Ui<'_> {
         );
         self.mid("Aa", 165, y, 108, medium(35, p.accent));
         self.hit(aa, Action::Appearance);
-        let host = if address::local(tab.url()).is_some() {
+        let host = if offline {
+            "Offline".into()
+        } else if address::local(tab.url()).is_some() {
             "VioletHue".into()
         } else {
             address::host(tab.url())

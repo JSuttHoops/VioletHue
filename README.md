@@ -3,7 +3,7 @@
 > [!NOTE]
 > **Developer’s note** — I’ve tested VioletHue in the VioletOS emulator on Windows. I’m still waiting for my Violet Phone, so I haven’t tested it on a handset yet. I’ll update this README as I run those tests.
 
-VioletHue is a denser, more opinionated take on [Violet Ladybird](https://github.com/Immortal-Protocols/VioletOS/tree/ede6453b139adcd96c446c29d8a8f24e11a552da/apps/open/ladybird), the browser that ships with VioletOS. It builds on Ladybird’s Rust HTML parser with broader mobile CSS support, overlapping tabs and a customizable Reader.
+VioletHue is a denser, more opinionated take on [Violet Ladybird](https://github.com/Immortal-Protocols/VioletOS/tree/f463ad0a553aa2a6525db57d155348500a086d3d/apps/open/ladybird), the browser that ships with VioletOS. It builds on Ladybird’s Rust HTML parser with broader mobile CSS support, overlapping tabs and a customizable Reader.
 
 <p align="center">
   <a href="assets/nasa.png"><img src="assets/nasa.png" width="32%" alt="NASA's Astronomy Picture of the Day open in VioletHue"></a>
@@ -28,6 +28,7 @@ We’re exploring ways to add JavaScript while keeping startup fast and memory u
 - **Mobile layouts.** VioletHue handles common responsive CSS rules, including media queries, flexbox and grid. It also resizes images to fit the screen and displays WebP images and simple SVGs. [CSS support and limits](MOBILE-CSS.md)
 - **Search.** Type part of a title or address to find an open tab or pinned page. Search defaults to DuckDuckGo Lite. You can switch to Brave Search or enter a SearXNG address in Settings.
 - **Reader.** Open an article and choose **••• → Reader** to change the font, spacing and colors while keeping links and photos.
+- **Offline reading.** Tap the star in **•••** and switch on **Download article** to keep the Reader text and links. Choose the book icon on Home or open **Settings → Saved pins** to read it offline. Photos and media stay online.
 - **Ad blocking** is on by default. Open **Settings → Ad blocking** to pause it or adjust ad requests, trackers, redirects, link cleanup and ad spaces. Reload the page after a change. [Filter behavior and limits](GUIDE.md#ad-blocking)
 - **Media playback.** The [native player](GUIDE.md#video) plays H.264 video with AAC audio in MP4 and M4V files. Drag the timeline to seek or skip ten seconds in either direction. The player closes when you leave VioletHue.
 - **Appearance.** On startup, dots gather into a violet around a globe. **Settings → Reduce motion** skips the animation. **Use flower on Home** adds a monochrome version to the launcher.

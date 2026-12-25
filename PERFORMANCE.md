@@ -1,6 +1,24 @@
 # VioletHue performance
 
-For the current mobile layout and navigation build, see the [ARM64 memory measurements](MEMORY.md). The launch and small-page measurements below describe an earlier build.
+See [ARM64 memory measurements](MEMORY.md) for the separate twelve-tab stress test.
+
+## Pin storage on VioletOS main
+
+Three fresh app launches per build on the same running Windows AArch64 QEMU guest at [f463ad0a553a](https://github.com/Immortal-Protocols/VioletOS/commit/f463ad0a553aa2a6525db57d155348500a086d3d). We reinstalled before every launch in the order old, new, new, old, old, new. Times are medians from the host input command to the first matching screen pixel. They include screenshot polling and exclude installation, guest boot and network traffic.
+
+| Measurement | Previous release | Storage build |
+| --- | ---: | ---: |
+| Launch to keyboard | 3.674 s | 3.725 s |
+| Open `violethue://coast` | 103 ms | 67 ms |
+| Confirm a link pin | 298 ms | 330 ms |
+| First Reader open | 4.341 s | 4.258 s |
+| Reopen Reader | 204 ms | 180 ms |
+| Pin with article | — | 579 ms |
+| Open saved article after Reader was used | — | 270 ms |
+| App memory at keyboard, excluding the unchanged 9,088 KiB surface | 10,672 KiB | 10,728 KiB |
+| ARM64 package | 7,274,581 B | 7,324,181 B |
+
+Launch ranges overlapped (3.501–3.682 s and 3.373–3.986 s). This small sample cannot establish a startup regression or speedup. Plain pins now wait for durable storage. They took 304–530 ms on the new build. The 270 ms offline result is for a short article with Reader fonts already loaded. In a separate recovery check we pinned the same article, restarted the guest immediately after confirmation, and opened the offline pin before using Reader. That single cold open took 6.101 s. We cleared the pins, rebooted again and verified the list stayed empty. These are emulator measurements only.
 
 ## Earlier launch benchmark
 

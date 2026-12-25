@@ -50,6 +50,7 @@ impl<E: Engine> Browser<E> {
                             self.prefs.searx_endpoint = Some(endpoint);
                             self.prefs.provider = Some(Provider::SearXNG);
                             self.changed_prefs();
+                            self.persist();
                             self.change(self.choose_from);
                         } else {
                             self.alert("Enter a valid HTTPS instance URL");

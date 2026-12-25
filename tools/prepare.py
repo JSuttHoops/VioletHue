@@ -8,7 +8,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parents[1]
 SDK = HERE / "build/sdk"
 SOURCE = "https://github.com/Immortal-Protocols/VioletOS.git"
-REVISION = "ede6453b139adcd96c446c29d8a8f24e11a552da"
+REVISION = "f463ad0a553aa2a6525db57d155348500a086d3d"
 PARSER = "c87319cd8b89404aff26d791fb6a2c8007fe1b65"
 
 
@@ -31,6 +31,14 @@ def verify(folder, revision):
 
 
 def main():
+    if "--check-main" in sys.argv:
+        upstream = subprocess.check_output(
+            ["git", "ls-remote", "--exit-code", SOURCE, "refs/heads/main"], text=True
+        ).split()[0]
+        if upstream != REVISION:
+            raise SystemExit(f"VioletOS main is {upstream}, SDK pin is {REVISION}")
+        print(f"VioletOS main matches {REVISION}")
+        return
     if not (SDK / ".git").is_dir():
         SDK.mkdir(parents=True, exist_ok=True)
         git("init", "-q")
@@ -53,6 +61,19 @@ def main():
         )
         git("fetch", "--depth", "1", "--filter=blob:none", "origin", REVISION)
         git("checkout", "--detach", REVISION)
+    elif "--update-sdk" in sys.argv:
+
+        def read(*args):
+            return subprocess.check_output(["git", "-C", SDK, *args], text=True).strip()
+
+        if (
+            read("status", "--porcelain")
+            or read("remote", "get-url", "origin") != SOURCE
+        ):
+            raise SystemExit("Expected a clean SDK checkout from VioletOS")
+        if read("rev-parse", "HEAD") != REVISION:
+            git("fetch", "--depth", "1", "--filter=blob:none", "origin", REVISION)
+            git("checkout", "--detach", REVISION)
     verify(SDK, REVISION)
     if not (SDK / "targets/moto-g-pure/credential.rs").is_file():
         git("sparse-checkout", "add", "targets/moto-g-pure")

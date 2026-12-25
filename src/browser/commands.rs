@@ -66,7 +66,10 @@ impl<E: Engine> Browser<E> {
                 if let Some(id) = self.tabs.active() {
                     self.change(Panel::Page);
                     let tab = self.tabs.current_mut().unwrap();
-                    if tab.loading() {
+                    if tab.current().offline.is_some() {
+                        self.discard(id);
+                        self.select_view(id, true);
+                    } else if tab.loading() {
                         tab.status = Status::Stopped;
                         self.send(Request::Stop);
                     } else if matches!(
@@ -123,7 +126,20 @@ impl<E: Engine> Browser<E> {
                 if let Some((url, until)) = self.tabs.closed.take()
                     && self.now < until
                 {
-                    self.open(&url, true);
+                    if let Some(copy) = self.tabs.closed_offline.take() {
+                        if self
+                            .prefs
+                            .pins
+                            .iter()
+                            .any(|p| p.url == url && p.offline == Some(copy))
+                        {
+                            self.open_pin(url);
+                        } else {
+                            self.alert("Offline copy removed");
+                        }
+                    } else {
+                        self.open(&url, true);
+                    }
                 }
             }
             List => self.change(Panel::Tabs),
@@ -133,15 +149,7 @@ impl<E: Engine> Browser<E> {
                     self.open(&url, true);
                 }
             }
-            OpenPin(url) => {
-                if let Some(id) = self.tabs.match_url(&url) {
-                    self.switch(id)
-                } else if self.prefs.pinned(&url) {
-                    self.open(&url, true)
-                } else {
-                    self.alert("Pin removed");
-                }
-            }
+            OpenPin(url) => self.open_pin(url),
             Remove(url) => {
                 self.prefs.remove(&url);
                 self.changed_prefs();
@@ -157,25 +165,57 @@ impl<E: Engine> Browser<E> {
                         self.recent_pin = Some(Pin {
                             url,
                             title: t.label(),
+                            offline: None,
                         });
+                        self.download = false;
+                        self.download_slide = Glide::fixed(0.);
                         self.change(Panel::Pin);
                     }
                 }
             }
-            ConfirmPin => {
+            ToggleDownload if self.panel == Panel::Pin && self.can_download() => {
+                self.download = !self.download;
+                self.download_slide = Glide::between(
+                    self.download_slide.value(self.now),
+                    if self.download { 1. } else { 0. },
+                    self.now,
+                    165,
+                    self.prefs.reduced_motion,
+                );
+                self.dirty = true;
+            }
+            ConfirmPin if self.panel == Panel::Pin => {
+                let download = self.download && self.can_download();
                 if let Some(p) = self.recent_pin.take() {
                     self.change(Panel::Page);
                     if self.prefs.add(&p.url, &p.title) {
+                        if download {
+                            self.prefs.pins[0].offline = self
+                                .tabs
+                                .active()
+                                .and_then(|id| self.engine.article(id))
+                                .and_then(|body| {
+                                    self.library.as_ref()?.download(&p.url, &body).ok()
+                                });
+                        }
                         self.changed_prefs();
-                        self.alert("Saved to pins");
+                        self.alert(if self.prefs.pins[0].offline.is_some() {
+                            "Saved for offline reading"
+                        } else if self.download {
+                            "Pinned · Download failed"
+                        } else {
+                            "Saved to pins"
+                        });
                     } else {
                         self.alert("Couldn’t save this address");
                     }
                 }
             }
             Clear => self.change(Panel::Clear),
-            ConfirmClear => {
+            ConfirmClear if self.panel == Panel::Clear => {
                 self.prefs.pins.clear();
+                self.recent_pin = None;
+                self.invalidate_previews = true;
                 self.changed_prefs();
                 self.change(Panel::Settings);
                 self.alert("Pins cleared");
@@ -239,6 +279,7 @@ impl<E: Engine> Browser<E> {
                 }
                 match self.pending.take() {
                     Some(Pending::New(url)) => self.open(&url, true),
+                    Some(Pending::Offline(url)) => self.open_pin(url),
                     Some(Pending::Restore(id, retry)) => self.select_view(id, retry),
                     Some(Pending::Replace(id, url)) if self.tabs.active() == Some(id) => {
                         self.open(&url, false)
@@ -266,6 +307,11 @@ impl<E: Engine> Browser<E> {
                     && tab.status == Status::Ready
                     && self.engine.reader_available(tab.id)
                 {
+                    if tab.current().offline.is_some() {
+                        let url = tab.url().to_owned();
+                        self.open(&url, false);
+                        return;
+                    }
                     let into = tab.current().reader_scroll.is_none().then_some(0);
                     tab.set_reader(into);
                     self.change(Panel::Page);
@@ -313,5 +359,6 @@ impl<E: Engine> Browser<E> {
             }
             _ => {}
         }
+        self.persist();
     }
 }

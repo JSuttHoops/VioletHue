@@ -301,7 +301,11 @@ impl Ui<'_> {
                     476,
                     medium(self.size(30), INK),
                 );
-                self.icon(Icon::Forward, 632, y, 25, MUTED);
+                if p.offline.is_some() {
+                    self.icon(Icon::Book, 632, y, 34, PRIMARY);
+                } else {
+                    self.icon(Icon::Forward, 632, y, 25, MUTED);
+                }
                 self.hit(
                     R(38, y - 48, W - 38, y + 48),
                     Action::OpenPin(p.url.clone()),

@@ -30,7 +30,23 @@ impl<E: Engine> Browser<E> {
         }
         self.live.insert(id);
         if let Some(t) = self.tabs.by_id(id) {
-            let request = Request::Load(t.url().to_owned(), t.current().scroll);
+            let request = if let Some(copy) = t.current().offline {
+                let Some(source) = self
+                    .library
+                    .as_ref()
+                    .and_then(|l| l.article(copy, t.url()).ok())
+                else {
+                    self.discard(id);
+                    self.tabs.by_id_mut(id).unwrap().status =
+                        Status::Failed("Offline copy unavailable");
+                    self.dirty = true;
+                    self.sync_focus();
+                    return;
+                };
+                Request::Offline(t.url().to_owned(), source)
+            } else {
+                Request::Load(t.url().to_owned(), t.current().scroll)
+            };
             self.engine.send(id, request);
         }
         self.sync_focus();
@@ -70,6 +86,41 @@ impl<E: Engine> Browser<E> {
             false
         } else {
             true
+        }
+    }
+    pub(super) fn open_pin(&mut self, url: String) {
+        let Some(pin) = self.prefs.pins.iter().find(|p| p.url == url) else {
+            self.alert("Pin removed");
+            return;
+        };
+        if let Some(tab) = self
+            .tabs
+            .all
+            .iter()
+            .filter(|tab| tab.url() == url && tab.current().offline == pin.offline)
+            .max_by_key(|t| t.recent)
+        {
+            self.switch(tab.id);
+        } else if let Some(copy) = pin.offline {
+            let title = pin.title.clone();
+            if self.tabs.all.len() >= TAB_LIMIT {
+                self.alert("Close a tab to open another");
+                return;
+            }
+            if !self.require_space(Pending::Offline(url.clone())) {
+                return;
+            }
+            if let Some(id) = self.tabs.create(url, self.now) {
+                let tab = self.tabs.by_id_mut(id).unwrap();
+                tab.set_offline(copy);
+                tab.set_title(&title);
+                self.change(Panel::Page);
+                self.editor.clear();
+                self.toast = None;
+                self.open_view(id);
+            }
+        } else {
+            self.open(&url, true);
         }
     }
     pub(super) fn open(&mut self, value: &str, new: bool) {
@@ -170,8 +221,12 @@ impl<E: Engine> Browser<E> {
         if let Some(t) = self.tabs.current_mut()
             && t.move_by(d, self.now)
         {
+            let offline = t.current().offline.is_some();
             let r = Request::Traverse(d, t.url().into(), t.current().scroll);
             self.change(Panel::Page);
+            if offline {
+                self.discard(id);
+            }
             if self.live.contains(&id) {
                 self.send(r);
             } else {

@@ -4,10 +4,10 @@ The [MIT License](LICENSE) covers VioletHue’s original code. Third-party compo
 
 ## Browser and typography
 
-- [VioletOS Ladybird](https://github.com/Immortal-Protocols/VioletOS/tree/ede6453b139adcd96c446c29d8a8f24e11a552da/apps/open/ladybird) provides the native Rust browser, networking, style, layout, article extraction and painting. The Violet SDK provides the on-device UI and fonts. See the [VioletOS notice](engine/LICENSE-VioletOS).
+- [VioletOS Ladybird](https://github.com/Immortal-Protocols/VioletOS/tree/f463ad0a553aa2a6525db57d155348500a086d3d/apps/open/ladybird) provides the native Rust browser, networking, style, layout, article extraction and painting. The Violet SDK provides the on-device UI and fonts. See the [VioletOS notice](engine/LICENSE-VioletOS).
 - [Ladybird](https://github.com/LadybirdBrowser/ladybird) provides the Rust HTML parser and AK bindings. See the [Ladybird notice](engine/LICENSE-Ladybird). [Preparation](tools/prepare.py) pins both source trees. VioletHue adaptations live in this repository.
 - [Source Serif 4](https://github.com/adobe-fonts/source-serif) Regular and Semibold are by Adobe. The packaged fonts use the [SIL Open Font License 1.1](fonts/LICENSE.md).
-- The [SDK fonts](https://github.com/Immortal-Protocols/VioletOS/tree/ede6453b139adcd96c446c29d8a8f24e11a552da/apps/lib/violet/fonts) include Go by the Go Authors (BSD 3-Clause) and Inter (SIL OFL 1.1). The source kit also carries Geist Mono, Space Grotesk, the Mona and Noto Emoji credits (SIL OFL 1.1) and the Unicode data notice. See `build/sdk/apps/lib/violet/fonts` in the archive.
+- The [SDK fonts](https://github.com/Immortal-Protocols/VioletOS/tree/f463ad0a553aa2a6525db57d155348500a086d3d/apps/lib/violet/fonts) include Go by the Go Authors (BSD 3-Clause) and Inter (SIL OFL 1.1). The source kit also carries Geist Mono, Space Grotesk, the Mona and Noto Emoji credits (SIL OFL 1.1) and the Unicode data notice. See `build/sdk/apps/lib/violet/fonts` in the archive.
 - [Reeeed](https://github.com/nate-parrott/reeeed) inspired the Reader presentation.
 
 ## Ad blocking

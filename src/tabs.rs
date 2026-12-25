@@ -24,6 +24,7 @@ pub struct Entry {
     pub scroll: i32,
     // The web page and the extracted article wrap at different positions.
     pub reader_scroll: Option<i32>,
+    pub offline: Option<u64>,
 }
 impl Entry {
     fn new(url: String) -> Self {
@@ -32,6 +33,7 @@ impl Entry {
             url,
             scroll: 0,
             reader_scroll: None,
+            offline: None,
         }
     }
 }
@@ -105,6 +107,10 @@ impl Tab {
             self.revision += 1;
         }
     }
+    pub(crate) fn set_offline(&mut self, id: u64) {
+        self.history[self.at].offline = Some(id);
+        self.set_reader(Some(0));
+    }
     pub(crate) fn set_reader(&mut self, y: Option<i32>) {
         self.history[self.at].reader_scroll = y;
         self.revision += 1;
@@ -152,7 +158,7 @@ impl Tab {
     }
     pub fn navigate(&mut self, url: String, now: u64) {
         self.protected_input = false;
-        if self.url() != url {
+        if self.url() != url || self.current().offline.is_some() {
             self.push_entry(Entry::new(url));
         } else {
             self.set_reader(None);
@@ -214,6 +220,7 @@ pub struct Tabs {
     serial: Id,
     visits: u64,
     pub closed: Option<(String, u64)>,
+    pub(crate) closed_offline: Option<u64>,
 }
 impl Tabs {
     pub fn active(&self) -> Option<Id> {
@@ -262,6 +269,7 @@ impl Tabs {
             return false;
         };
         let closed = self.all.remove(i);
+        self.closed_offline = closed.current().offline;
         self.closed = Some((closed.url().to_owned(), now + UNDO_MS));
         if self.active == Some(id) {
             self.active = self.all.iter().max_by_key(|t| t.recent).map(|t| t.id);
@@ -392,10 +400,12 @@ mod tests {
         let pins = vec![
             Pin {
                 title: "Tide tables".into(),
+                offline: None,
                 url: "https://b.test".into(),
             },
             Pin {
                 title: "Tide story".into(),
+                offline: None,
                 url: "https://a.test/?q=x".into(),
             },
         ];

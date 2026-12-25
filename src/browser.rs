@@ -100,6 +100,7 @@ pub enum Action {
     Remove(String),
     Save,
     ConfirmPin,
+    ToggleDownload,
     Clear,
     ConfirmClear,
     Settings,
@@ -164,6 +165,7 @@ struct Press {
 }
 enum Pending {
     New(String),
+    Offline(String),
     Restore(Id, bool),
     Replace(Id, String),
     Traverse(Id, i32),
@@ -192,6 +194,9 @@ pub struct Browser<E: Engine> {
     pub list_max: i32,
     pub hits: Hits,
     pub recent_pin: Option<Pin>,
+    library: Option<crate::library::Library>,
+    pub download: bool,
+    pub download_slide: Glide,
     pub link_target: Option<String>,
     pub site_links: Option<crate::web::SiteLinks>,
     pub paused: Option<Id>,
@@ -244,6 +249,9 @@ impl<E: Engine> Browser<E> {
             list_max: 0,
             hits: Hits::default(),
             recent_pin: None,
+            library: None,
+            download: false,
+            download_slide: Glide::default(),
             link_target: None,
             site_links: None,
             paused: None,
@@ -318,6 +326,39 @@ impl<E: Engine> Browser<E> {
     }
     pub(crate) fn expanding_tab(&self) -> bool {
         self.panel == Panel::Page && !self.keyboard && self.sheet.moving(self.now)
+    }
+    pub fn with_library(engine: E, mut library: crate::library::Library) -> Self {
+        let mut app = Self::new(engine, library.profile().clone());
+        if library.recover().is_err() {
+            app.alert("Couldn’t finish library cleanup");
+        }
+        app.library = Some(library);
+        app
+    }
+    pub fn can_download(&self) -> bool {
+        self.tabs.current().is_some_and(|t| {
+            t.status == Status::Ready
+                && self.engine.reader_available(t.id)
+                && self.recent_pin.as_ref().is_some_and(|p| p.url == t.url())
+        })
+    }
+    fn persist(&mut self) {
+        if self.save
+            && let Some(library) = &mut self.library
+        {
+            self.save = false;
+            if library.save(&self.prefs).is_err() {
+                let committed = library.profile().clone();
+                let cleanup = committed == self.prefs;
+                self.prefs = committed;
+                self.engine.set_protection(self.prefs.protection);
+                self.alert(if cleanup {
+                    "Saved · Cleanup incomplete"
+                } else {
+                    "Changes couldn’t be saved"
+                });
+            }
+        }
     }
     fn changed_prefs(&mut self) {
         self.save = true;
@@ -550,7 +591,10 @@ impl<E: Engine> Browser<E> {
         }
         self.inbox = inbox;
         self.sleep_inactive(false);
-        if self.sheet.moving(before) || self.slide.moving(before) {
+        if self.sheet.moving(before)
+            || self.slide.moving(before)
+            || self.download_slide.moving(before)
+        {
             self.dirty = true;
         }
         if self.toast.as_ref().is_some_and(|(_, t)| now >= *t) {
@@ -661,26 +705,29 @@ impl<E: Engine> Browser<E> {
         if self.expanding_tab() {
             return 8;
         }
-        let delay =
-            if self.sheet.moving(self.now) || self.slide.moving(self.now) || self.velocity != 0. {
-                16
-            } else if self.opening {
-                24
-            } else if self.press.is_some() || self.busy() {
+        let delay = if self.sheet.moving(self.now)
+            || self.slide.moving(self.now)
+            || self.download_slide.moving(self.now)
+            || self.velocity != 0.
+        {
+            16
+        } else if self.opening {
+            24
+        } else if self.press.is_some() || self.busy() {
+            32
+        } else if self.engine.has_work() {
+            // Polling the input device wakes immediately on the next touch.
+            // Preserve frame cadence while a page animates, then back off.
+            if self.now.saturating_sub(self.last_page_work) < 2_000 {
                 32
-            } else if self.engine.has_work() {
-                // Polling the input device wakes immediately on the next touch.
-                // Preserve frame cadence while a page animates, then back off.
-                if self.now.saturating_sub(self.last_page_work) < 2_000 {
-                    32
-                } else {
-                    120
-                }
-            } else if self.toast.is_some() || self.tabs.closed.is_some() {
-                100
             } else {
-                1_000
-            };
+                120
+            }
+        } else if self.toast.is_some() || self.tabs.closed.is_some() {
+            100
+        } else {
+            1_000
+        };
         if self.blinking() {
             delay.min(BLINK_MS - self.now.saturating_sub(self.cursor_blink) % BLINK_MS)
         } else {

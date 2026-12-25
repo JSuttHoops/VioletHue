@@ -90,6 +90,32 @@ pub(super) struct Reader {
 }
 
 impl Reader {
+    pub(super) fn offline(source: Box<str>) -> Self {
+        Self {
+            source,
+            saved: None,
+        }
+    }
+    // Only our own escaped markup reaches here. Keep captions and alt text
+    // without retaining remote image URLs, tracking pixels or empty boxes.
+    pub(super) fn snapshot(&self) -> Box<str> {
+        let mut body = self.source.as_ref();
+        let mut out = String::with_capacity(body.len());
+        while let Some((before, after)) = body.split_once("<img ") {
+            out.push_str(before);
+            let Some((image, rest)) = after.split_once('>') else {
+                break;
+            };
+            if let Some((_, alt)) = image.split_once(" alt=\"")
+                && let Some(alt) = alt.strip_suffix('"')
+            {
+                out.push_str(alt);
+            }
+            body = rest;
+        }
+        out.push_str(body);
+        out.into_boxed_str()
+    }
     pub(super) fn extract(doc: &dom::Document, size: usize) -> Option<Self> {
         if size > 512 * 1024 || doc.nodes.len() > 12_000 || doc.truncated {
             return None;

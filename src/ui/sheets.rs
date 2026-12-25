@@ -162,7 +162,7 @@ impl Ui<'_> {
             Panel::Shield => ("Ad blocking", 1216),
             Panel::Providers => ("Search engine", 702),
             Panel::Clear => ("Clear pins?", 530),
-            Panel::Pin => ("Save this address?", 700),
+            Panel::Pin => ("Save to pins", 834),
             Panel::Link => ("Link", 700),
             Panel::Pause => ("Pause a tab?", 642),
             Panel::Info => ("Page info", if a.can_zoom() { 830 } else { 720 }),
@@ -255,7 +255,7 @@ impl Ui<'_> {
             }
             Panel::Clear => {
                 self.left(
-                    "Remove all saved addresses from VioletHue?",
+                    "Remove all pins and offline articles?",
                     44,
                     top + 194,
                     636,
@@ -359,7 +359,57 @@ impl Ui<'_> {
                         Action::OpenLink,
                     );
                 } else if pin {
-                    self.confirm(top + 566, "Save pin", Action::ConfirmPin, PRIMARY);
+                    let y = top + 554;
+                    let available = a.can_download();
+                    let on = available && a.download;
+                    let r = R(32, y - 65, 688, y + 65);
+                    let progress = if available {
+                        a.download_slide.value(a.now)
+                    } else {
+                        0.
+                    };
+                    if available {
+                        self.hit(r, Action::ToggleDownload);
+                        self.c.round_rect(r, 30., mix(PAPER, LILAC, progress));
+                    }
+                    self.icon(
+                        Icon::Book,
+                        80,
+                        y,
+                        39,
+                        if available { PRIMARY } else { MUTED },
+                    );
+                    self.left(
+                        "Download article",
+                        125,
+                        y - 22,
+                        430,
+                        medium(self.size(29), if available { INK } else { MUTED }),
+                    );
+                    self.left(
+                        if available {
+                            "Text and links for offline reading"
+                        } else {
+                            "Reader unavailable on this page"
+                        },
+                        125,
+                        y + 22,
+                        440,
+                        regular(self.size(23), MUTED),
+                    );
+                    let color = if available {
+                        mix(0xffcbc8d4, PRIMARY, progress)
+                    } else {
+                        RULE
+                    };
+                    self.c.round_rect(R(575, y - 28, 675, y + 28), 28., color);
+                    self.c.circle(603. + progress * 44., y as f32, 22., WHITE);
+                    self.confirm(
+                        top + 700,
+                        if on { "Pin and download" } else { "Save pin" },
+                        Action::ConfirmPin,
+                        PRIMARY,
+                    );
                 } else {
                     let desc = if address::local(url).is_some() {
                         "Bundled page · On device"
@@ -734,7 +784,12 @@ impl Ui<'_> {
             }
             self.badge(t, url, &title, 75, y, 47);
             self.left(&title, 124, y - 22, 442, medium(self.size(29), INK));
-            let state = if t.is_some_and(|t| t.status == Status::Paused) {
+            let state = if t.map_or_else(
+                || a.prefs.pins[i].offline.is_some(),
+                |t| t.current().offline.is_some(),
+            ) {
+                "Offline · "
+            } else if t.is_some_and(|t| t.status == Status::Paused) {
                 "Paused · "
             } else if current {
                 "Current · "
