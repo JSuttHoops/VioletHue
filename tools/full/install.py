@@ -7,6 +7,8 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+from check_store import check_bundle_size, check_image
+
 APP = Path(__file__).resolve().parents[2]
 ROOT = APP.parents[1]
 
@@ -34,11 +36,12 @@ def main():
     args = SimpleNamespace(qemu=None, bundle=bundle, state=state)
     if host.resolve_launch(args) != (QEMU, bundle, state, identity):
         raise SystemExit("Guest identity changed")
-    if b"lib/ld-musl-aarch64.so.1\0" not in (bundle / "image/initfs.cpio").read_bytes():
-        raise SystemExit("Build a guest with the musl loader first")
     package = APP / "build/violethue.vbdl"
-    if package.stat().st_size > 512 << 20:
-        raise SystemExit("Bundle exceeds the emulator app area")
+    try:
+        check_image(bundle / "image/initfs.cpio", require_store=False)
+        check_bundle_size(package.stat().st_size)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
     data = package.read_bytes()
     if not data.startswith(b"VBDL1\0\0\0") or b"bin/violethue" not in data[:4096]:
         raise SystemExit("Build VioletHue first")

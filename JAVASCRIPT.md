@@ -38,6 +38,20 @@ A fast local response exposed a shared-memory issue on ARM64 Linux under transla
 
 We welcome [contributions](CONTRIBUTING.md) that improve reliability and speed. Include a public URL, the action you tried, your test environment and timings. Leave out private account details.
 
+## Store compatibility
+
+The Moto G Play 2024 [handset build](https://github.com/Immortal-Protocols/VioletOS/blob/33d6780a8e147039d97d0bb635d439091033dc71/targets/moto-g-play-2024/build.py#L588-L605) includes the system loader by default. We checked the [official v21 update](https://downloads.tellviolet.com/os/fogona/feed.json) against its published SHA-256 and inspected the files inside. It contains both `/apps/store` and `/lib/ld-musl-aarch64.so.1`. The loader matches our working ARM64 emulator byte for byte. We still need a handset test.
+
+The [v21 Store](https://github.com/Immortal-Protocols/VioletOS/blob/33d6780a8e147039d97d0bb635d439091033dc71/apps/open/store/src/github.rs#L893-L955) selected `violethue.vbdl` from v0.2.0 in a host test with live GitHub metadata. Its streaming code produced the published SHA-256. Store accepts bundles up to 512 MiB.
+
+In a fresh Windows QEMU profile on an SSD, we installed v0.2.0 through **Store → Get** and launched it with **Open**. The download and installation took about 14 minutes in emulation. On `violethue://check`, two taps changed the color and advanced the counter. The form echoed our text.
+
+The earlier USB drive run stopped with `chunk missing` and repeated VioletFS I/O errors. If that happens in the emulator, try a fresh profile on local storage. Keep your original profile and data.
+
+The [Mac companion's direct emulator installer](https://github.com/Immortal-Protocols/VioletOS/blob/0b23070dde723306ecc7a61859d184f710fab2d7/companion/mac/VioletAgent/Emulator.swift#L4779-L4792) has a separate 128 MiB limit. The stock Violet Agent 1.4.12 emulator image also lacks the loader.
+
+To check another trusted image, run `python tools/full/check_store.py path/to/initfs.cpio` from the VioletHue repository. It also accepts a Fogona `.vota` file. The check looks for both ARM64 executables locally. It does not install or authenticate the image.
+
 ## Build on Windows
 
 Use a [prepared workspace](GUIDE.md#build-from-the-windows-workspace), Rust 1.98 with the ARM64 musl target, Git, Python and Docker Desktop with Linux ARM64 support. From the workspace root, run

@@ -14,6 +14,7 @@ from pathlib import Path
 import media
 import notices
 import prepare
+from full.check_store import check_bundle_size
 from relink import STORE_LIMIT
 
 APP = prepare.HERE
@@ -261,8 +262,24 @@ def lightweight(kit, stage):
     shutil.copyfile(exe, stage / BINARY)
 
 
+def check_full_report(output):
+    manifest = (APP / "manifest.txt").read_text(encoding="utf-8").strip()
+    for field in ("entrypoint: bin/violethue", f"manifest: {manifest!r}"):
+        if field not in output.splitlines():
+            raise ValueError(f"Store bundle must match {field}")
+    for required in (
+        "; 0 bad",
+        "libexec/ladybird-render",
+        "lib/libviolet_webview.so",
+        "lib/liblagom-web.so",
+    ):
+        if required not in output:
+            raise ValueError(f"Missing {required}")
+
+
 def full_bundle(stage):
     build = APP / "build"
+    check_bundle_size((build / BUNDLE).stat().st_size)
     shutil.copyfile(build / BUNDLE, stage / BUNDLE)
     output = subprocess.check_output(
         [sys.executable, SDK / "tools/vbundle.py", "--inspect", stage / BUNDLE],
@@ -273,15 +290,7 @@ def full_bundle(stage):
         != (build / "violethue-inspect.txt").read_text(encoding="utf-8").splitlines()
     ):
         raise ValueError("Bundle changed since the ARM64 package probe")
-    for required in (
-        "; 0 bad",
-        "entrypoint: bin/violethue",
-        "libexec/ladybird-render",
-        "lib/libviolet_webview.so",
-        "lib/liblagom-web.so",
-    ):
-        if required not in output:
-            raise ValueError(f"Missing {required}")
+    check_full_report(output)
     data = (stage / BUNDLE).read_bytes()
     if any(os.fsencode(p) in data for p in (APP, Path.home())):
         raise ValueError(

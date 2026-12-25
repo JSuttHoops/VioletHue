@@ -15,11 +15,19 @@ VioletHue is a denser, more opinionated take on [Violet Ladybird](https://github
 
 The bottom search bar and overlapping tab cards were inspired by [Arc Search](https://resources.arc.net/hc/en-us/articles/25482329571479-Arc-for-iOS-Android-Arc-Search), which The Browser Company retired in December 2026.
 
-Tap **Explore VioletHue** for an offline tour.
+## Install from Violet Store
+
+1. Open **Store** on your Violet Phone and search for **VioletHue**.
+2. Choose **VioletHue by JSuttHoops** and tap **Get**. The download is about 225 MiB.
+3. Tap **Open**, then **Explore VioletHue** for an offline tour.
+
+If VioletHue doesn’t appear, tap **Add an app**, enter `github.com/JSuttHoops/VioletHue` and tap **Add app**. For updates, open the listing and tap **Update**.
+
+Store installs **VioletHue Full**. You can switch individual tabs to lightweight mode. The official Moto G Play 2024 update (v21) includes Store and the loader Full needs. [Compatibility checks](JAVASCRIPT.md#store-compatibility) · [Releases and checksums](https://github.com/JSuttHoops/VioletHue/releases/latest)
 
 ## JavaScript and site compatibility
 
-**[VioletHue Full](https://github.com/JSuttHoops/VioletHue/releases/latest) is the standard release.** JavaScript runs on device. [Ladybird](https://github.com/nskpaun/violet-ladybird) starts in the background as soon as VioletHue draws its first screen. Once it’s ready, pages with scripts open automatically in the same tab. **JS** beside the address shows when LibJS is active.
+JavaScript runs on device. [Ladybird](https://github.com/nskpaun/violet-ladybird) starts in the background as soon as VioletHue draws its first screen. Once it’s ready, pages with scripts open automatically in the same tab. **JS** beside the address shows when LibJS is active.
 
 You can browse while Ladybird starts. Pages opened during startup stay lightweight so you keep your place. Reload a page after startup to enable its scripts. The first JavaScript page can take minutes in the Windows emulator. VioletOS may ask for network access during startup.
 
@@ -57,25 +65,13 @@ flowchart LR
     class B other
 ```
 
-## Try VioletHue
-
-[Download VioletHue Full for ARM64](https://github.com/JSuttHoops/VioletHue/releases/latest/download/violethue.vbdl) · [Checksums, notices and source archives](https://github.com/JSuttHoops/VioletHue/releases/latest)
-
-The bundle needs a VioletOS build with the musl loader and bundle installation support. Our tests use the handset memory profile. The smaller emulator profile can run out of memory on complex pages.
-
-### Windows emulator
-
-Place the download at `apps/violethue/build/violethue.vbdl` in a [prepared workspace](GUIDE.md#build-from-the-windows-workspace). Follow the [installation steps](JAVASCRIPT.md#run-in-a-separate-windows-emulator-profile). The standalone `app dev` and `app test` commands replace Full with the lightweight executable.
-
-[Guide](GUIDE.md) · [CSS support](MOBILE-CSS.md) · [Memory](MEMORY.md) · [Speed](PERFORMANCE.md) · [Credits](CREDITS.md)
-
-### macOS
-
-Our current test setup targets Windows. If you use a Mac, we’d love help getting VioletHue running with [Violet Agent for macOS](https://github.com/Immortal-Protocols/VioletOS/blob/main/companion/mac/README.md), the VioletOS companion app. Please open a pull request with any setup steps, test scripts and results that other Mac users can reproduce.
-
 ## Contributing and licensing
 
-We welcome contributions made with coding agents. See [how to contribute](CONTRIBUTING.md) for tests and documentation.
+We welcome contributions made with coding agents. See [how to contribute](CONTRIBUTING.md) and [instructions for Violet Agent](AGENTS.md).
+
+We test on the [Windows emulator](JAVASCRIPT.md#run-in-a-separate-windows-emulator-profile). The emulator bundled with [Violet Agent for macOS](https://github.com/Immortal-Protocols/VioletOS/blob/main/companion/mac/README.md) 1.4.12 lacks the loader Full needs. If you get Full running on a Mac, please open a pull request with your setup and test results.
+
+[Guide](GUIDE.md) · [CSS support](MOBILE-CSS.md) · [Memory](MEMORY.md) · [Speed](PERFORMANCE.md) · [Credits](CREDITS.md)
 
 We also encourage VioletHue contributors to [contribute to Violet Ladybird](https://github.com/Immortal-Protocols/VioletOS/tree/main/apps/open/ladybird). If you fix a layout bug or improve page loading, consider sharing the fix and a small test [upstream](https://github.com/Immortal-Protocols/VioletOS/blob/main/CONTRIBUTING.md) so people using the built-in browser benefit too.
 

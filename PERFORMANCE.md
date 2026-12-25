@@ -2,7 +2,7 @@
 
 ## JavaScript preload
 
-The Full build measured **231.1 MiB** (242,352,128 bytes). Its offline [ARM64 test](tools/full/probe.rs) in Docker opened the guide during preload, then entered `violethue://check` in the same tab. Script detection switched renderers automatically. The test checked that the tab count stayed at one, both button taps changed the rendered page, the form accepted text, and Back returned to the lightweight guide.
+The pre-release Full build used for this benchmark measured **231.1 MiB** (242,352,128 bytes). The [v0.2.0 Store bundle](JAVASCRIPT.md#store-compatibility) is **224.9 MiB** (235,864,064 bytes). Its offline [ARM64 test](tools/full/probe.rs) in Docker opened the guide during preload, then entered `violethue://check` in the same tab. Script detection switched renderers automatically. The test checked that the tab count stayed at one, both button taps changed the rendered page, the form accepted text, and Back returned to the lightweight guide.
 
 | Milestone | Elapsed from test start |
 | --- | ---: |

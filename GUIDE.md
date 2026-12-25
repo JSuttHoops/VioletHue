@@ -1,6 +1,6 @@
 # VioletHue guide
 
-In a prepared Windows workspace, [Open VioletHue](Open%20VioletHue.cmd) starts the emulator, opens the installed app and connects the viewer. [Performance measurements](PERFORMANCE.md) separate browser startup from the time it takes to boot VioletOS.
+[Install VioletHue Full from Store](README.md#install-from-violet-store) on a Violet Phone. In a prepared Windows workspace, [Open VioletHue](Open%20VioletHue.cmd) starts the emulator, opens the installed app and connects the viewer. [Performance measurements](PERFORMANCE.md) separate browser startup from the time it takes to boot VioletOS.
 
 ## Try it
 
@@ -95,6 +95,8 @@ A sleeping tab keeps its title, address, navigation record and offsets. The [dec
 [Page scheduling](src/web/portable.rs) admits up to two concurrent page jobs and one image batch. A waiting tab keeps only its latest destination. The worker limit includes results awaiting delivery. The stock network module can perform parallel subrequests within a job. The [image window](src/web/portable/images.rs) tracks up to eight nearby sources, requests at most two per batch and budgets 6 MiB of retained decoded pixels per live view. Transient decoder allocations and the OS display buffer are separate.
 
 ## Build from the Windows workspace
+
+These steps build the **lightweight executable**. Use a separate emulator profile. The `app dev` and `app test` commands replace Full under the same app ID. To test the standard release, follow the [Full emulator instructions](JAVASCRIPT.md#run-in-a-separate-windows-emulator-profile).
 
 The SDK is pinned to [VioletOS main at f463ad0a553a](https://github.com/Immortal-Protocols/VioletOS/commit/f463ad0a553aa2a6525db57d155348500a086d3d). Run `python apps/violethue/tools/prepare.py --check-main` to check for newer work upstream. When this project's pin changes, run `python apps/violethue/tools/prepare.py --update-sdk` to move a clean SDK checkout to that exact version. The command leaves the emulator disk alone.
 
