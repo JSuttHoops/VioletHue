@@ -1,10 +1,13 @@
 # VioletHue credits
 
+The [MIT License](LICENSE) covers VioletHue’s original code. Third-party components keep their own terms. The [Rust inventory](THIRD-PARTY.md) lists every locked package. Each media release should include the complete notices and [matching source archive](RELINK.md).
+
 ## Browser and typography
 
 - [VioletOS Ladybird](https://github.com/Immortal-Protocols/VioletOS/tree/ede6453b139adcd96c446c29d8a8f24e11a552da/apps/open/ladybird) provides the native Rust browser, networking, style, layout, article extraction and painting. The Violet SDK provides the on-device UI and fonts. See the [VioletOS notice](engine/LICENSE-VioletOS).
 - [Ladybird](https://github.com/LadybirdBrowser/ladybird) provides the Rust HTML parser and AK bindings. See the [Ladybird notice](engine/LICENSE-Ladybird). [Preparation](tools/prepare.py) pins both source trees. VioletHue adaptations live in this repository.
 - [Source Serif 4](https://github.com/adobe-fonts/source-serif) Regular and Semibold are by Adobe. The packaged fonts use the [SIL Open Font License 1.1](fonts/LICENSE.md).
+- The [SDK fonts](https://github.com/Immortal-Protocols/VioletOS/tree/ede6453b139adcd96c446c29d8a8f24e11a552da/apps/lib/violet/fonts) include Go by the Go Authors (BSD 3-Clause) and Inter (SIL OFL 1.1). The source kit also carries Geist Mono, Space Grotesk, the Mona and Noto Emoji credits (SIL OFL 1.1) and the Unicode data notice. See `build/sdk/apps/lib/violet/fonts` in the archive.
 - [Reeeed](https://github.com/nate-parrott/reeeed) inspired the Reader presentation.
 
 ## Ad blocking
@@ -22,9 +25,11 @@ The additional dependencies brought in by this integration are [grid 0.15.0](htt
 
 VioletOS Ladybird supplies the player, HTTP byte-range reader and FFmpeg adapter under the [VioletOS license](engine/LICENSE-VioletOS). [The build script](tools/media.py) adapts a copy of the shim to limit resolution, stream count and frame formats. It leaves the SDK unchanged.
 
-The ARM64 player statically links selected components of [FFmpeg 8.1.4](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz) under [LGPL 2.1 or later](engine/LICENSE-FFmpeg). [The configuration](tools/media.sh) selects MOV/MP4, H.264, AAC and audio resampling. To relink a modified version, build the replacement archives with the same configuration, put them in `build/media` and rerun `.\violet.cmd app build violethue` from the workspace.
+The ARM64 player statically links selected components of [FFmpeg 8.1.4](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz) under [LGPL 2.1 or later](engine/LICENSE-FFmpeg). [The configuration](tools/media.sh) selects MOV/MP4, H.264, AAC and audio resampling. [Relinking instructions](RELINK.md) explain how to replace FFmpeg and build the browser without the development workspace.
 
 ## Graphics and other dependencies
+
+The release archive includes the [Rust standard library notices](https://rust-lang.org/policies/licenses/) and the musl copyright notice. The browser uses the Mozilla trust roots distributed by `webpki-roots` (CDLA-Permissive-2.0). The build uses `cbindgen` (MPL-2.0) to generate bindings. Vendored sources and upstream notices accompany the build tools and libraries.
 
 - [percent-encoding](https://crates.io/crates/percent-encoding) and [base64](https://crates.io/crates/base64) decode embedded SVG data before the same static image checks used for downloaded icons.
 
@@ -33,6 +38,8 @@ The ARM64 player statically links selected components of [FFmpeg 8.1.4](https://
 - The host visual checks use [Pillow](https://python-pillow.org/), [psutil](https://github.com/giampaolo/psutil) and optionally [Playwright](https://playwright.dev/python/) with Google Chrome. These tools run on the development computer.
 
 ## Screenshots
+
+These captures show how VioletHue renders third-party pages. Names, logos and page content belong to their respective owners. Their appearance does not imply endorsement. The gallery is excluded from the relinking archive.
 
 - [CG4: The Globule and the Galaxy](https://science.nasa.gov/image-article/apod-2024-may-21-cg4-the-globule-and-the-galaxy/) on NASA's Astronomy Picture of the Day. Image by CTIO, NOIRLab, DOE, NSF and AURA. T. A. Rector, D. de Martin and M. Zamani processed the image.
 - [Pillars of Creation](https://science.nasa.gov/image-article/apod-2022-october-20-pillars-of-creation/) on NASA's Astronomy Picture of the Day. Science by NASA, ESA, CSA, STScI and the NIRCam team. Joseph DePasquale, Anton M. Koekemoer and Alyssa Pagan processed the image.

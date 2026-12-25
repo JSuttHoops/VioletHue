@@ -53,10 +53,12 @@ def shim():
     (OUT / "ffshim.c").write_text(source, encoding="utf-8", newline="\n")
 
 
-def main():
+def build(replacement=None):
     OUT.mkdir(exist_ok=True, parents=True)
     shim()
     for filename, (url, sha) in FILES.items():
+        if replacement and filename == "ffmpeg.tar.xz":
+            continue
         path = OUT / filename
         if not path.is_file() or hashlib.sha256(path.read_bytes()).hexdigest() != sha:
             with urlopen(url, timeout=120) as response:
@@ -64,6 +66,9 @@ def main():
             if hashlib.sha256(data).hexdigest() != sha:
                 raise ValueError(f"Unexpected archive for {filename}")
             path.write_bytes(data)
+    source = replacement or OUT / "ffmpeg.tar.xz"
+    if not source.is_file():
+        raise FileNotFoundError(source)
     subprocess.run(
         [
             "docker",
@@ -76,6 +81,8 @@ def main():
             "-v",
             f"{OUT}:/media",
             "-v",
+            f"{source.resolve()}:/ffmpeg.tar.xz:ro",
+            "-v",
             f"{APP}/tools/media.sh:/build-media.sh:ro",
             "mirror.gcr.io/library/rust:1.95-bookworm",
             "sh",
@@ -86,4 +93,4 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    build()

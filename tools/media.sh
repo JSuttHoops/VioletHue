@@ -4,7 +4,7 @@ cd /tmp
 python3 -m zipfile -e /media/zig.whl .
 chmod +x ziglang/zig
 mkdir src
-tar -xJf /media/ffmpeg.tar.xz -C src --strip-components=1
+tar -xJf /ffmpeg.tar.xz -C src --strip-components=1
 cd src
 export PATH="/tmp/ziglang:$PATH"
 cat > /tmp/armcc <<'EOF'

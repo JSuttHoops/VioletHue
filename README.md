@@ -53,3 +53,11 @@ python apps/violethue/tools/prepare.py --media
 ```
 
 [Guide](GUIDE.md) · [CSS support](MOBILE-CSS.md) · [Memory](MEMORY.md) · [Speed](PERFORMANCE.md) · [Credits](CREDITS.md)
+
+## Contributing and licensing
+
+We welcome contributions made with coding agents. See [how to contribute](CONTRIBUTING.md) for tests and documentation.
+
+VioletHue’s original code uses the [MIT License](LICENSE). If you build on it, we’d appreciate a link back. [Third-party code, fonts, filters and images](CREDITS.md) retain their own terms.
+
+The ARM64 player statically links FFmpeg under LGPL 2.1 or later. [Rebuild the player with a modified FFmpeg](RELINK.md).
