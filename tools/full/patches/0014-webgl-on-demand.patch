@@ -22,8 +22,8 @@ diff --git a/Services/Compositor/OpenGLContext.cpp b/Services/Compositor/OpenGLC
 +
 +namespace Compositor {
 +
-+// A normal CPU-rendered document needs no GL implementation. Keep the
-+// pinned ANGLE pair in the app, but load it only on actual WebGL use.
++// A normal CPU-rendered document needs no GL implementation. Look up
++// ANGLE only on WebGL use. A CPU-only package can omit both libraries.
 +// The declarations use the vendor prototypes including calling convention.
 +#define HUE_GL_FUNCTIONS(F) \
 +    F(eglChooseConfig) \

@@ -1,5 +1,13 @@
-// Included in the public section of the build-directory ShimWebView. Let the
-// page's real hit test resolve nested links and let VioletHue own the resulting UI.
+// Included in the public section of ShimWebView at build time.
+    // HeadlessWebView assumes a 1920x1080 desktop. Report the same physical
+    // screen as the VioletOS canvas. The view's 2x scale converts this to CSS
+    // pixels. Opening the keyboard resizes only the page, never the screen.
+    Optional<ScreenRects> screen_rects() const override
+    {
+        Web::DevicePixelRect const phone { 0, 0, 720, 1600 };
+        return ScreenRects { .rects = { phone }, .available_rects = { phone }, .main_screen_index = 0 };
+    }
+
     void install_hue_context(void (*link)(void*, char const*, size_t))
     {
         m_hue_link = link;

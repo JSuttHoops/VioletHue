@@ -1,0 +1,26 @@
+diff --git a/Libraries/LibIPC/Rust/src/shared_memory.rs b/Libraries/LibIPC/Rust/src/shared_memory.rs
+--- a/Libraries/LibIPC/Rust/src/shared_memory.rs
++++ b/Libraries/LibIPC/Rust/src/shared_memory.rs
+@@ -110,13 +110,20 @@ impl MappedPayload {
+-        let address = unsafe {
++        let map = |flags| unsafe {
+             libc::mmap(
+                 std::ptr::null_mut(),
+                 size,
+                 libc::PROT_READ,
+-                libc::MAP_SHARED,
++                flags,
+                 file.as_raw_fd(),
+                 0,
+             )
+         };
++        let mut address = map(libc::MAP_SHARED);
++        // Some translated Linux hosts deny shared mappings of write-sealed
++        // files even for PROT_READ. Retry only that denial. The validated
++        // payload is immutable, so a private read-only view has the same bytes.
++        if address == libc::MAP_FAILED && io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) {
++            address = map(libc::MAP_PRIVATE);
++        }
+         if address == libc::MAP_FAILED {
+             return Err(io::Error::last_os_error());
+         }

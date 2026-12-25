@@ -18,11 +18,15 @@ If a JavaScript page stays blank for eight seconds or its renderer stops, tap **
 
 ### Site checks
 
-In the Windows VioletOS emulator, the system ran out of app memory and closed the renderer while opening [Me at the zoo](https://www.youtube.com/watch?v=jNQXAC9IVRw). In a separate ARM64 Linux test with more memory, the signed-out watch page loaded. After we tapped Play, YouTube reported a playback error at 0:00. We haven’t tested sign-in or a physical phone.
+VioletHue requests mobile pages and reports the 720 by 1600 portrait display at 2x scale. Sites can use their own layouts for the 360 CSS pixel viewport. We verified the comment panel and nested replies on [Me at the zoo](https://www.youtube.com/watch?v=jNQXAC9IVRw) while signed out.
+
+In the standard Windows emulator the 297 MiB app pool ran out and VioletOS closed the renderer. With the handset profile (1,883 MiB and 32 slots), the 19-second clip finished twice. First video took about 90 seconds after navigation. Replay produced audio samples and moving pictures, with skips. The shared pool had about 1.24 GiB free after replay. An independent ARM64 Linux run reached 0:19 without an audio device. We haven't tested sign-in, long streams or a physical phone.
+
+The [video sink](tools/full/patches/0018-present-late-frames-on-slow-decoders.patch) presents the newest available late frame when the decoder falls behind audio. The CPU-only bundle omits ANGLE because initializing graphics could stall the tab. WebGL content is unavailable.
 
 In the ARM64 Linux tests, we expanded The Verge’s Tech menu, switched themes on React’s site and added a task in React TodoMVC. The VioletOS emulator displayed React’s homepage but ran out of app memory before we could verify those controls.
 
-A local 12-second VP9 clip exposed a separate media issue on ARM64 Linux. The media process rejected a shared-memory transfer on a fast local response. Sending the same file in paced 16 KiB writes let us play, pause, seek and finish it. We haven’t confirmed whether this explains YouTube’s error.
+A fast local response exposed a shared-memory issue on ARM64 Linux under translation. When Linux denies a read-only shared mapping with `EPERM`, [LibIPC retries with a private read-only view](tools/full/patches/0017-read-sealed-ipc-on-translated-linux.patch) of the same validated, sealed file. A 12-second VP9 clip then played through without throttling the response. The [offline test](tools/full/probe.rs) plays a large WAV response, pauses, seeks and checks that playback finishes.
 
 We welcome [contributions](CONTRIBUTING.md) that improve reliability and speed. Include a public URL, the action you tried, your test environment and timings. Leave out private account details.
 
@@ -39,7 +43,7 @@ The first command fetches the [pinned port and SDK](tools/prepare.py), builds La
 
 ## Run in a separate Windows emulator profile
 
-Use a workspace with `vdev.mainline build --loader`. Save your current guest ID first if you plan to return to that disk. The guest builder prints a new ID. Substitute it below.
+Save your current guest ID first if you plan to return to that disk. Run `python -m vdev.mainline build --loader` for the standard profile. If your workspace supports `--handset-memory`, add that flag to test with the Moto G Play 2024 app pool and process slots. The guest builder prints a new ID. Substitute it below.
 
 ```powershell
 .\violet.cmd emulator stop

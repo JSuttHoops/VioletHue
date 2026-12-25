@@ -148,6 +148,26 @@ mod device {
         r.wait("automatic HTTP handoff, external script and fetch", |r| {
             r.tab().script && r.tab().label() == "Fetched data"
         });
+        r.app.act(Action::Edit);
+        r.text(&format!("{origin}/phone"));
+        r.app.key(Key::Enter);
+        r.wait("mobile viewport and responsive thread", |r| {
+            let label = r.tab().label();
+            assert!(!label.starts_with("Mismatch"), "{label}");
+            r.tab().script && label == "Mobile thread"
+        });
+        r.app.act(Action::Edit);
+        r.text(&format!("{origin}/media"));
+        r.app.key(Key::Enter);
+        r.wait("large media response reaches the decoder", |r| {
+            assert_ne!(r.tab().label(), "Media error");
+            r.tab().script && r.tab().label() == "Playable WAV"
+        });
+        r.tap(240, 220, 80);
+        r.wait("playback clock advances across pause and seek", |r| {
+            assert_ne!(r.tab().label(), "Media error");
+            r.tab().label() == "Playback finished"
+        });
         assert_eq!(r.tab().id, id);
         assert_eq!(r.app.tabs.all.len(), 1);
     }
@@ -174,7 +194,69 @@ mod device {
                             break;
                         }
                     }
-                    let (mime, body) = match request.split_whitespace().nth(1) {
+                    let path = request.split_whitespace().nth(1);
+                    if path == Some("/silence.wav") {
+                        // Two seconds of mono PCM in one response, well over
+                        // LibIPC's 64 KiB inline limit. No speakers required.
+                        let size = 2 * 48000 * 2u32;
+                        let mut response = format!(
+                            "HTTP/1.1 200 OK\r\nContent-Type: audio/wav\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            size + 44
+                        ).into_bytes();
+                        response.extend(b"RIFF");
+                        response.extend((size + 36).to_le_bytes());
+                        response.extend(b"WAVEfmt \x10\0\0\0\x01\0\x01\0");
+                        response.extend(48000u32.to_le_bytes());
+                        response.extend(96000u32.to_le_bytes());
+                        response.extend(b"\x02\0\x10\0data");
+                        response.extend(size.to_le_bytes());
+                        response.resize(response.len() + size as usize, 0);
+                        let _ = stream.get_mut().write_all(&response);
+                        return;
+                    }
+                    let (mime, body) = match path {
+                        Some("/media") => (
+                            "text/html",
+                            r#"<audio id="clip" preload="auto" src="/silence.wav"></audio>
+                            <button style="width:90vw;height:200px">Play silence</button>
+                            <script>
+                            const clip = document.getElementById("clip");
+                            let resumed = false;
+                            const fail = () => document.title = "Media error";
+                            clip.onerror = fail;
+                            clip.oncanplay = () => {
+                                if (!resumed) document.title = clip.duration===2 ? "Playable WAV" : "Media error";
+                            };
+                            document.querySelector("button").onclick = () => clip.play().catch(fail);
+                            clip.ontimeupdate = () => {
+                                if (resumed || clip.paused || clip.currentTime < 0.25) return;
+                                resumed = true;
+                                // Sites probe graphics features during playback. The clock
+                                // must recover even when the platform has no WebGL driver.
+                                document.createElement("canvas").getContext("webgl");
+                                clip.pause();
+                                clip.onseeked = () => clip.play().catch(fail);
+                                clip.currentTime = 1;
+                            };
+                            clip.onended = () => {
+                                document.title = resumed && clip.currentTime>=1.95 ? "Playback finished" : "Media error";
+                            };
+                            </script>"#,
+                        ),
+                        Some("/phone") => (
+                            "text/html",
+                            r#"<meta name="viewport" content="width=device-width,initial-scale=1">
+                            <style>body{margin:0}article{width:640px}
+                            @media(max-width:480px) and (orientation:portrait){
+                            article{width:100%;display:flex} p{min-width:0;overflow-wrap:anywhere}}</style>
+                            <article><b>A</b><p>longUninterruptedThreadReplyThatWouldOverflowANarrowMobileScreen</p></article>
+                            <script>
+                            const metrics = [screen.width,screen.height,innerWidth,devicePixelRatio];
+                            document.title = screen.width===360 && screen.height===800 && innerWidth===360
+                              && navigator.userAgent.includes("Mobile") && document.documentElement.scrollWidth<=innerWidth
+                              ? "Mobile thread" : "Mismatch " + metrics.join(",");
+                            </script>"#,
+                        ),
                         Some("/plain") => (
                             "text/html",
                             "<title>Reading</title><script type=application/json>{}</script><p>News</p>",

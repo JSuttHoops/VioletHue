@@ -281,6 +281,8 @@ impl Ladybird {
         let args = [
             c"--max-site-request-servers=0".as_ptr(),
             c"--disable-http-disk-cache".as_ptr(),
+            // Let the server and the document agree on the mobile variant.
+            c"--user-agent-preset=Chrome Android Mobile".as_ptr(),
         ];
         let config = Config {
             size: std::mem::size_of::<Config>() as u32,

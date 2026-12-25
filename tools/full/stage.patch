@@ -3,7 +3,7 @@ diff --git a/scripts/build-ladybird.sh b/scripts/build-ladybird.sh
 +++ b/scripts/build-ladybird.sh
 @@ -156,3 +156,7 @@
      for f in "$BUILD_DIR"/lib/lib*.so; do stage_lib "$f"; done
-+    # WebGL uses dlopen on first use. Its libraries still ship with VioletHue.
++    # Keep optional graphics libraries in staging. The packer selects the target dependencies.
 +    stage_lib "$VCPKG_LIB/liblibEGL_angle.so"
 +    stage_lib "$VCPKG_LIB/liblibGLESv2_angle.so"
 +

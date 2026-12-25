@@ -9,14 +9,20 @@ resources="$(mktemp -d)/Lagom"
 python3 /app/tools/full/resources.py build/stage/share/Lagom "$resources"
 install -d "$resources/violethue"
 install -m 0644 /app/pages/*.html "$resources/violethue/"
+# This target paints on the CPU and has no native EGL driver. Let the
+# compositor decline WebGL immediately so feature probes during playback
+# cannot block presentation. Keep the media codecs in the normal closure.
 python3 scripts/pack-bundle.py \
     --bundle-root /apps/violethue --violetos /violetos --chrome "$client" --shim build/hue-shim/libviolet_webview.so \
     --skip-helpers ladybird-hub,ladybird-reaper,violethue \
-    --extra-lib liblibEGL_angle.so \
     --res "$resources" \
     --loader /result/ld-musl-aarch64.so.1 --entry bin/violethue --name violethue --title VioletHue \
     --manifest /app/manifest.txt --output /result/violethue.vbdl
 python3 /violetos/tools/vbundle.py --inspect /result/violethue.vbdl > /result/violethue-inspect.txt
+if grep -Eq 'liblib(EGL|GLESv2)_angle[.]so$' /result/violethue-inspect.txt; then
+    echo "Unexpected ANGLE dependency in the CPU-only bundle" >&2
+    exit 1
+fi
 head -5 /result/violethue-inspect.txt
 ulimit -c 0
 install -m 0755 "$(dirname "$client")/examples/libjs" /tmp/libjs

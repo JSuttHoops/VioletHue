@@ -20,6 +20,7 @@ def main():
     if not re.fullmatch("[a-f0-9]{64}", identity):
         parser.error("Expected a custom guest ID")
     sys.path.insert(0, str(ROOT))
+    from vdev import mainline
     from vdev.config import CACHE, HOST, LOCAL, QEMU
     from vdev.transport import Channel
 
@@ -48,7 +49,11 @@ def main():
         pending = state / "studio-pending"
         if not (state / "emulator.disk").exists():
             pending.touch()
-        guest = host.Emulator(QEMU, bundle, state)
+        if hasattr(mainline, "launch"):
+            guest = mainline.launch(host, QEMU, bundle, state)
+        else:
+            # Workspaces predating handset profiles support standard guests.
+            guest = host.Emulator(QEMU, bundle, state)
         try:
             guest.wait_frame()
             if pending.exists():
