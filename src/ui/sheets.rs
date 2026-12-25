@@ -17,18 +17,14 @@ impl Ui<'_> {
     pub(super) fn menu<E: Engine>(&mut self, a: &Browser<E>) {
         let Some(tab) = a.tabs.current() else { return };
         let top = 1056 + ((1. - a.sheet.value(a.now)) * 255.) as i32;
-        if E::FULL && tab.current().offline.is_none() {
+        if E::FULL && tab.current().offline.is_none() && !tab.protected_input {
             self.surface(top - 110, a.prefs.solid_sheets);
             let row = R(25, top - 82, W - 25, top + 8);
             self.c.round_rect(row, 45., LILAC);
-            let title = if tab.script {
-                "Open in lightweight tab"
+            let title = if tab.lightweight {
+                "Return to automatic mode"
             } else {
-                match a.engine.scripts() {
-                    crate::web::ScriptState::Starting => "Open with JavaScript · Starting",
-                    crate::web::ScriptState::Failed(reason) => reason,
-                    _ => "Open with JavaScript",
-                }
+                "Use lightweight mode"
             };
             self.mid(
                 title,
@@ -37,9 +33,7 @@ impl Ui<'_> {
                 W - 92,
                 medium(self.size(28), PRIMARY),
             );
-            if tab.script || !matches!(a.engine.scripts(), crate::web::ScriptState::Failed(_)) {
-                self.hit(row, Action::ToggleEngine);
-            }
+            self.hit(row, Action::ToggleEngine);
         } else {
             self.surface(top, a.prefs.solid_sheets);
         }

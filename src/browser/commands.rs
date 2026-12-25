@@ -102,16 +102,17 @@ impl<E: Engine> Browser<E> {
             }
             ToggleEngine => {
                 if E::FULL
-                    && let Some(tab) = self.tabs.current()
+                    && let Some(tab) = self.tabs.current_mut()
                     && tab.current().offline.is_none()
+                    && !tab.protected_input
                 {
-                    let url = if tab.script && address::local(tab.url()) == Some("check") {
-                        address::GUIDE
-                    } else {
-                        tab.url()
-                    }
-                    .to_owned();
-                    self.open_mode(&url, true, !tab.script);
+                    let id = tab.id;
+                    tab.lightweight = !tab.lightweight;
+                    tab.script = false;
+                    tab.history_flags = None;
+                    tab.set_reader(None);
+                    self.discard(id);
+                    self.select_view(id, true);
                 }
             }
             Menu => {
@@ -160,7 +161,7 @@ impl<E: Engine> Browser<E> {
             Pins => self.change(Panel::Pins),
             OpenLink => {
                 if let Some(url) = self.link_target.clone() {
-                    self.open_mode(&url, true, self.tabs.current().is_some_and(|t| t.script));
+                    self.open(&url, true);
                 }
             }
             OpenPin(url) => self.open_pin(url),

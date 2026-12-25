@@ -4,6 +4,10 @@ We encourage you to use coding agents. For traceability, please consider naming 
 
 Keep each pull request focused on one change. Read the diff, try the result yourself and be ready to explain how it works.
 
+## Make more sites work
+
+We welcome compatibility fixes and speed improvements, especially for script-heavy sites. Share a public URL and a small reproducible example. Include the device or emulator, whether Ladybird had finished starting, and time to the first usable page before and after your change. Test a second site that uses the same pattern.
+
 ## Test your change
 
 Test every function you add or change, including failure cases. Add a regression test for each bug fix. For rendering fixes, use a small HTML example that works across sites.
@@ -15,6 +19,8 @@ Follow the [setup guide](GUIDE.md#build-from-the-windows-workspace), then run th
 .\violet.cmd emulator start
 .\violet.cmd app test violethue
 ```
+
+For [JavaScript changes](JAVASCRIPT.md), also run the tests with `-Full` and check the ARM64 bundle on a separate loader-enabled profile. The `app test` command above installs the lightweight build.
 
 In the pull request, explain the problem, what changed, what you tested and anything you couldn't verify. Include a screenshot or short recording for visible changes. Say whether you used an emulator or a handset.
 

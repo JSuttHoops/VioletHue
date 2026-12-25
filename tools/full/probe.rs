@@ -88,22 +88,27 @@ mod device {
         r.app.key(Key::Enter);
         r.wait("lightweight page", |r| !r.app.busy() && !r.tab().script);
         println!("preload state {:?}", r.app.engine.scripts());
-        r.app.act(Action::Menu);
-        r.app.act(Action::ToggleEngine);
-        assert!(r.tab().script);
-        r.wait("menu opens a LibWeb tab", |r| {
-            !r.app.busy() && r.color(20, 130) == 0xfaf8f1
+        let id = r.tab().id;
+        r.wait("background engine ready", |r| {
+            r.app.engine.scripts() == violethue::web::ScriptState::Ready
         });
+        assert!(!r.tab().script);
         r.app.act(Action::Edit);
         r.text("violethue://check");
         r.app.key(Key::Enter);
         let (name, color) = ("LibWeb first frame", 0xf6f4fc);
         r.wait(name, |r| !r.app.busy() && r.color(20, 130) == color);
+        assert!(r.tab().script);
+        assert_eq!(r.tab().id, id);
+        assert_eq!(r.app.tabs.all.len(), 1);
         r.tap(146, 416, 100);
         r.wait(
             "LibJS click changes both the title and painted style",
             |r| r.tab().label() == "Violet 1" && r.color(20, 130) == 0xdecaff,
         );
+        assert!(r.tab().script);
+        assert_eq!(r.tab().id, id);
+        assert_eq!(r.app.tabs.all.len(), 1);
         r.tap(146, 416, 100);
         r.wait("second click preserves JavaScript state", |r| {
             r.tab().label() == "Violet 2" && r.color(20, 130) == 0xf6f4fc
@@ -125,10 +130,74 @@ mod device {
         r.wait("native history restores the guide", |r| {
             !r.app.busy() && r.tab().url() == "violethue://guide"
         });
-        r.app.act(Action::Menu);
-        r.app.act(Action::ToggleEngine);
-        r.wait("return to lightweight browsing", |r| {
-            !r.app.busy() && !r.tab().script
+        assert!(!r.tab().script);
+        assert_eq!(r.tab().id, id);
+
+        // Exercise a real HTTP response, external script and fetch in
+        // Docker's isolated network. No DNS or public service is needed.
+        let origin = fixture();
+        r.app.act(Action::Edit);
+        r.text(&format!("{origin}/plain"));
+        r.app.key(Key::Enter);
+        r.wait("HTTP page with only JSON stays lightweight", |r| {
+            !r.tab().script && !r.app.busy() && r.tab().label() == "Reading"
         });
+        r.app.act(Action::Edit);
+        r.text(&format!("{origin}/interactive"));
+        r.app.key(Key::Enter);
+        r.wait("automatic HTTP handoff, external script and fetch", |r| {
+            r.tab().script && r.tab().label() == "Fetched data"
+        });
+        assert_eq!(r.tab().id, id);
+        assert_eq!(r.app.tabs.all.len(), 1);
+    }
+
+    fn fixture() -> String {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin = format!("http://{}", listener.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for socket in listener.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut stream = BufReader::new(socket);
+                    let mut request = String::new();
+                    if stream.read_line(&mut request).is_err() {
+                        return;
+                    }
+                    let mut line = String::new();
+                    loop {
+                        line.clear();
+                        if !matches!(stream.read_line(&mut line), Ok(n) if n>0)
+                            || line.trim().is_empty()
+                        {
+                            break;
+                        }
+                    }
+                    let (mime, body) = match request.split_whitespace().nth(1) {
+                        Some("/plain") => (
+                            "text/html",
+                            "<title>Reading</title><script type=application/json>{}</script><p>News</p>",
+                        ),
+                        Some("/interactive") => (
+                            "text/html",
+                            "<title>Loading data</title><script defer src=/app.js></script><p>Fetching</p>",
+                        ),
+                        Some("/app.js") => (
+                            "text/javascript",
+                            "fetch('/value').then(r=>r.text()).then(t=>document.title=t)",
+                        ),
+                        Some("/value") => ("text/plain", "Fetched data"),
+                        _ => ("text/plain", ""),
+                    };
+                    let _ = write!(
+                        stream.get_mut(),
+                        "HTTP/1.1 200 OK\r\nContent-Type: {mime}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                        body.len()
+                    );
+                });
+            }
+        });
+        origin
     }
 }

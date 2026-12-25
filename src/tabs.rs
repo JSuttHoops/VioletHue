@@ -41,6 +41,7 @@ impl Entry {
 #[derive(Debug)]
 pub struct Tab {
     pub script: bool,
+    pub lightweight: bool,
     pub id: Id,
     pub recent: u64,
     pub status: Status,
@@ -60,6 +61,7 @@ impl Tab {
             id,
             recent: 0,
             script: false,
+            lightweight: false,
             status: Status::Loading(now),
             history: vec![Entry::new(url)],
             at: 0,
@@ -81,11 +83,10 @@ impl Tab {
         display_title(&self.current().title, self.url())
     }
     pub fn back(&self) -> bool {
-        self.history_flags.map_or(self.at > 0, |v| v & 1 != 0)
+        self.at > 0 || self.history_flags.is_some_and(|v| v & 1 != 0)
     }
     pub fn forward(&self) -> bool {
-        self.history_flags
-            .map_or(self.at + 1 < self.history.len(), |v| v & 2 != 0)
+        self.at + 1 < self.history.len() || self.history_flags.is_some_and(|v| v & 2 != 0)
     }
     pub fn loading(&self) -> bool {
         matches!(self.status, Status::Loading(_))

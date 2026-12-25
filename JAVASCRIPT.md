@@ -1,14 +1,20 @@
 # JavaScript in VioletHue
 
-The experimental Full build runs Ladybird on the device. Open a page, tap **••• → Open with JavaScript**, and look for **JS** next to the address. The original tab stays available. Navigation in the new tab uses LibWeb and LibJS. **••• → Open in lightweight tab** switches back by opening a new copy. New searches in fresh tabs default to lightweight browsing.
+The Full build supports JavaScript by default. When the engine is ready, VioletHue [checks the parsed HTML](src/web/portable/scripting.rs) for executable scripts, modules and common event handlers. It switches to LibWeb and LibJS in the **same tab** before downloading lightweight page styles. Plain articles, structured JSON and inert templates can stay lightweight. Once a tab is running Ladybird, the engine handles its links and page interactions.
 
 ## What loads in the background
 
-After the first screen is presented, [one worker](src/web/ladybird/worker.rs) opens the bundle’s LibWebView library and creates a hidden, blank view. This starts the engine and its helpers without visiting a site. VioletOS may ask for network access because Ladybird starts its request service even for local pages. Preloading begins once per process, when you open VioletHue.
+After the first screen appears, [one worker](src/web/ladybird/worker.rs) loads LibWebView and creates a hidden blank view. VioletOS may ask for network access because Ladybird starts its request service even for local pages. Preloading begins once per process. It does not visit a website.
 
-If you open a JavaScript tab early, the worker receives its latest address when startup finishes. Stop or close the tab to cancel a waiting address. There is one live script view. Sleeping tabs release their renderer and may retain a short in-memory history. Unsaved site state can be lost. An unavailable library leaves lightweight browsing usable. An OS image without the required loader cannot start the Full build.
+VioletHue checks readiness when you start a navigation. During startup, it opens the lightweight version without waiting. Reload after startup to let the page run scripts. Your reading position and form input stay undisturbed when the engine becomes ready. Offline articles always use the lightweight renderer. Only one JavaScript document stays live at a time.
 
-**Privacy and compatibility** — JavaScript tabs use Ladybird’s requests, cookies and page rendering. Sessions use memory-only mode. VioletHue’s ad and redirect filters, Reader and article downloads only apply to lightweight pages. Opening a page in the other mode makes a new request. The two modes don’t transfer form contents. LibJS runs with its JIT disabled. YouTube playback, logins and arbitrary web applications are unverified.
+## Requests and compatibility
+
+When VioletHue detects scripts in a lightweight response, Ladybird requests the destination again to handle the site’s origin, cookies and response policies itself. That second request can add latency. The two engines don’t share session state. Choose **••• → Use lightweight mode** to keep a tab on VioletHue’s own renderer, or **Return to automatic mode** to restore detection. Both reload the current tab.
+
+VioletHue’s ad and redirect filters, Reader and article downloads apply to lightweight pages. Ladybird’s requests use its own networking. The Full build uses memory-only sessions and the LibJS interpreter. JavaScript support alone doesn’t establish compatibility with every web API, media format or sign-in flow.
+
+We welcome [contributions](CONTRIBUTING.md) that improve real sites, including YouTube. Include a public test URL, device or emulator details, whether Ladybird was ready, and timings before and after the change. Leave out private account details.
 
 ## Build on Windows
 
@@ -38,4 +44,4 @@ python -m vdev.mainline use $guest
 
 The installer uses VioletOS bundle transfer and requires the target profile to be stopped. The regular `app dev` and `app test` commands install the lightweight executable over the same app ID. Keep those checks on a different profile.
 
-Enter `violethue://check`. Tap **Change the color** twice. The background and counter should change with each tap. Type a word and press Enter to check input handling. The page runs locally. [Measurements and limitations](PERFORMANCE.md#javascript-preload)
+After startup, enter `violethue://check` and look for **JS** next to the address. If it opens during preload, reload it once the engine is ready. Tap **Change the color** twice. The background and counter should change with each tap. Type a word and press Enter to check input handling. The page runs locally. [Measurements and limitations](PERFORMANCE.md#javascript-preload)

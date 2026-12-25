@@ -5,6 +5,8 @@ mod images;
 mod menus;
 mod mobile;
 mod reader;
+#[cfg(feature = "full")]
+mod scripting;
 mod search;
 mod sheets;
 use reader::Reader;
@@ -37,6 +39,8 @@ fn local_html(page: &str) -> Option<&'static str> {
         "coast" => include_str!("../../pages/coast.html"),
         "tides" => include_str!("../../pages/tides.html"),
         "night" => include_str!("../../pages/night.html"),
+        #[cfg(feature = "full")]
+        "check" => include_str!("../../pages/check.html"),
         _ => return None,
     })
 }
@@ -146,6 +150,8 @@ fn low_memory(report: &str) -> bool {
 type Pictures = BTreeMap<String, image::DecodedImage>;
 
 enum Delivery {
+    #[cfg(feature = "full")]
+    Script(String),
     Html(Box<Content>),
     Images(Pictures),
     Failure(&'static str),
@@ -166,11 +172,12 @@ struct DeliveryTo(Id, u64, Delivery, Arc<()>);
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Work {
     Idle,
-    Waiting { refresh: bool },
+    Waiting { refresh: bool, automatic: bool },
     Running,
 }
 
 struct Document {
+    lightweight: bool,
     menus: Vec<super::SiteLinks>,
     url: String,
     fonts: Fonts,
@@ -250,15 +257,24 @@ impl Document {
 /// The native browser can read article data embedded in some script-only
 /// shells. The generated document has its own styles. Never contact a remote
 /// renderer or execute the source scripts.
+#[cfg(test)]
 fn parse_page(html: &str, site: Option<&native::Url>) -> (dom::Document, bool) {
     engine::register_names();
+    prepare_page(html, site, dom::parse(html))
+}
+
+fn prepare_page(
+    html: &str,
+    site: Option<&native::Url>,
+    raw: dom::Document,
+) -> (dom::Document, bool) {
     let Some(url) = site else {
-        return (dom::parse(html), false);
+        return (raw, false);
     };
     if let Some(local) = hydrate::try_hydrate_youtube(url, html) {
+        drop(raw);
         return (dom::parse(&local), false);
     }
-    let raw = dom::parse(html);
     if let Some(local) = hydrate::try_hydrate_spa_fallback(url, html, &raw) {
         drop(raw);
         return (dom::parse(&local), false);
@@ -292,7 +308,8 @@ fn read(
     n: u64,
     refresh: bool,
     policy: Protection,
-) -> Result<Content, &'static str> {
+    automatic: bool,
+) -> Result<Delivery, &'static str> {
     let (location, html, site) = if let Some(key) = address::local(url) {
         (
             url.to_string(),
@@ -340,7 +357,15 @@ fn read(
         return Err("Stopped");
     }
     let size = html.len();
-    let (mut doc, fetch_styles) = parse_page(&html, site.as_ref());
+    engine::register_names();
+    let raw = dom::parse_with_scripting(&html, automatic);
+    #[cfg(feature = "full")]
+    if automatic && scripting::needed(&raw) {
+        // Never inject the bytes into a synthetic origin. Ladybird must
+        // handle the actual navigation, cookies and response policies.
+        return Ok(Delivery::Script(location));
+    }
+    let (mut doc, fetch_styles) = prepare_page(&html, site.as_ref(), raw);
     drop(html);
     if job.load(Ordering::Relaxed) != n {
         return Err("Stopped");
@@ -399,14 +424,14 @@ fn read(
     if fetch_styles {
         mobile::adjust(&doc, &mut computed);
     }
-    Ok(Content {
+    Ok(Delivery::Html(Box::new(Content {
         menus,
         location,
         use_ui_fonts: can_share_ui_fonts(&doc),
         reader,
         doc,
         computed,
-    })
+    })))
 }
 
 fn pictures(
@@ -507,13 +532,17 @@ impl Portable {
         }
     }
     fn load(&mut self, id: Id, url: String, scroll: i32, refresh: bool) {
+        let ready = self.scripts() == super::ScriptState::Ready;
         let Some(view) = self.views.get_mut(&id) else {
             return;
         };
         self.serial += 1;
         let seq = self.serial;
         view.job.store(seq, Ordering::Relaxed);
-        view.work = Work::Waiting { refresh };
+        view.work = Work::Waiting {
+            refresh,
+            automatic: ready && !view.lightweight,
+        };
         view.input = None;
         // Focus and resize can arrive while layout is empty. Keep the saved
         // position separate so clamping to an empty page cannot erase it.
@@ -535,7 +564,7 @@ impl Portable {
         // while both workers are occupied allocates no additional stack.
         for want_visible in [true, false] {
             for (&id, view) in &mut self.views {
-                let Work::Waiting { refresh } = view.work else {
+                let Work::Waiting { refresh, automatic } = view.work else {
                     continue;
                 };
                 if view.visible != want_visible {
@@ -554,10 +583,8 @@ impl Portable {
                         if token.load(Ordering::Relaxed) != seq {
                             return;
                         }
-                        let delivery = match read(&url, &token, seq, refresh, policy) {
-                            Ok(content) => Delivery::Html(Box::new(content)),
-                            Err(e) => Delivery::Failure(e),
-                        };
+                        let delivery = read(&url, &token, seq, refresh, policy, automatic)
+                            .unwrap_or_else(Delivery::Failure);
                         if token.load(Ordering::Relaxed) == seq {
                             let _ = tx.send(DeliveryTo(id, seq, delivery, slot));
                         }
@@ -582,6 +609,8 @@ impl Portable {
         }
         view.work = Work::Idle;
         match result {
+            #[cfg(feature = "full")]
+            Delivery::Script(url) => self.queue.push((id, Message::ScriptPage(url))),
             Delivery::Failure(e) => self.queue.push((id, Message::Error(e))),
             Delivery::Html(data) => {
                 let Content {
@@ -668,6 +697,11 @@ impl Portable {
 }
 
 impl Engine for Portable {
+    fn set_lightweight(&mut self, id: Id, on: bool) {
+        if let Some(v) = self.views.get_mut(&id) {
+            v.lightweight = on;
+        }
+    }
     fn set_protection(&mut self, policy: Protection) {
         self.protection = policy;
         for view in self.views.values_mut() {
@@ -768,6 +802,7 @@ impl Engine for Portable {
         self.views.insert(
             id,
             Document {
+                lightweight: false,
                 url: String::new(),
                 fonts: Fonts::faceplate(),
                 layout: Layout::default(),

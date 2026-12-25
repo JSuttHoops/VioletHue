@@ -59,7 +59,21 @@ fn main() {
     net_adapter::build(&manifest, &out_dir, adapted("net"));
     media_adapter::build(&manifest, &out_dir);
 
-    fs::write(out_dir.join("dom.rs"), adapted("dom")).unwrap();
+    // Scripting changes how the HTML parser tokenizes <noscript> even
+    // before any code runs. The Rust adapter still never executes a script.
+    let mut dom = adapted("dom");
+    hook(
+        &mut dom,
+        "pub fn parse(html: &str) -> Document {",
+        "pub fn parse(html: &str) -> Document { parse_with_scripting(html, false) }
+         pub fn parse_with_scripting(html: &str, scripting: bool) -> Document {",
+    );
+    hook(
+        &mut dom,
+        "rust_html_parser_run_document(parser, tokenizer, host, false, true, false)",
+        "rust_html_parser_run_document(parser, tokenizer, host, scripting, true, false)",
+    );
+    fs::write(out_dir.join("dom.rs"), dom).unwrap();
     let mut css = adapted("style");
     hook(
         &mut css,

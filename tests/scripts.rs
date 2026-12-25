@@ -14,37 +14,34 @@ fn enter(app: &mut Browser<Backend>, url: &str) {
 }
 
 #[test]
-fn script_mode_is_explicit_and_survives_undo() {
+fn cold_navigation_does_not_wait_or_create_another_tab() {
     let mut app = Browser::new(Backend::new(), Default::default());
-    enter(&mut app, "violethue://guide");
-    let id = app.tabs.active().unwrap();
+    enter(&mut app, "violethue://check");
+    for tick in 1..2000 {
+        app.update(tick);
+        if !app.busy() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert_eq!(app.tabs.current().unwrap().status, Status::Ready);
     assert!(!app.tabs.current().unwrap().script);
-    assert!(!app.can_zoom());
-    app.act(Action::Menu);
-    app.act(Action::ToggleEngine);
-    let full = app.tabs.active().unwrap();
-    assert_ne!(id, full);
-    assert!(app.tabs.current().unwrap().script);
-    assert!(app.can_zoom());
-    app.act(Action::Close(full));
-    app.act(Action::Undo);
-    assert!(app.tabs.current().unwrap().script);
-    app.act(Action::Menu);
-    app.act(Action::ToggleEngine);
-    assert!(!app.tabs.current().unwrap().script);
-    assert_eq!(app.tabs.current().unwrap().url(), "violethue://guide");
+    assert_eq!(app.tabs.all.len(), 1);
 }
 
 #[test]
-fn second_script_tab_pauses_the_first() {
+fn lightweight_override_and_auto_use_the_same_tab() {
     let mut app = Browser::new(Backend::new(), Default::default());
-    enter(&mut app, "violethue://check");
+    enter(&mut app, "violethue://guide");
     let first = app.tabs.active().unwrap();
-    app.act(Action::New);
-    enter(&mut app, "violethue://check");
-    assert_eq!(app.panel, Panel::Page);
-    assert_eq!(app.tabs.by_id(first).unwrap().status, Status::Paused);
-    assert!(app.tabs.current().unwrap().script);
+    for expected in [true, false] {
+        app.act(Action::Menu);
+        app.act(Action::ToggleEngine);
+        assert_eq!(app.panel, Panel::Page);
+        assert_eq!(app.tabs.active(), Some(first));
+        assert_eq!(app.tabs.current().unwrap().lightweight, expected);
+        assert_eq!(app.tabs.all.len(), 1);
+    }
 }
 
 #[test]

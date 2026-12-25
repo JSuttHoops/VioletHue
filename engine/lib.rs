@@ -54,10 +54,21 @@ pub mod dom {
         }
     }
     #[test]
-    fn sdk_dom_unchanged() {
+    fn sdk_dom_changes_only_the_scripting_flag_and_keeps_it_off_by_default() {
         let stock = include_str!("../build/sdk/apps/open/ladybird/src/dom.rs");
         assert_eq!(
-            include_str!(concat!(env!("OUT_DIR"), "/dom.rs")),
+            include_str!(concat!(env!("OUT_DIR"), "/dom.rs"))
+                .replacen(
+                    "pub fn parse(html: &str) -> Document { parse_with_scripting(html, false) }
+         pub fn parse_with_scripting(html: &str, scripting: bool) -> Document {",
+                    "pub fn parse(html: &str) -> Document {",
+                    1,
+                )
+                .replacen(
+                    "rust_html_parser_run_document(parser, tokenizer, host, scripting, true, false)",
+                    "rust_html_parser_run_document(parser, tokenizer, host, false, true, false)",
+                    1,
+                ),
             stock
                 .lines()
                 .skip_while(|l| l.starts_with("//!"))

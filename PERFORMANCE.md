@@ -2,9 +2,21 @@
 
 ## JavaScript preload
 
-In a cold Windows QEMU run on VioletOS `f463ad0a553a`, the lightweight Field Notes guide rendered while the worker was starting. The first local JavaScript page appeared between 160 and 180 seconds after launch, sampled every 20 seconds. This includes manual input, time spent in the permission prompt and the initial page load. The button changed the page color, a link opened Field Notes and Back returned to the test. This was a development build before the final shutdown and history fixes.
+The Full build measured **231.1 MiB** (242,352,128 bytes). Its offline [ARM64 test](tools/full/probe.rs) in Docker opened the guide during preload, then entered `violethue://check` in the same tab. Script detection switched renderers automatically. The test checked that the tab count stayed at one, both button taps changed the rendered page, the form accepted text, and Back returned to the lightweight guide.
 
-The final local Full bundle measured **231.1 MiB** (242,352,128 bytes). The offline [ARM64 test](tools/full/probe.rs) in Docker measured 56 ms to draw the first screen, 195 ms to the lightweight guide, 1.85 s to the first LibWeb page and 2.22 s to the script test page. All times run from the same test clock after client construction. They exclude OS launch and network time. Docker reported an unavailable shared font catalog. The test still passed color changes, text input, form submission, history and engine switching. Neither environment measures handset performance.
+| Milestone | Elapsed from test start |
+| --- | ---: |
+| First screen drawn | 53 ms |
+| Lightweight guide ready | 199 ms |
+| Ladybird worker ready | 547 ms |
+| Script page drawn | 1.92 s |
+| First JavaScript click reflected on screen | 2.15 s |
+
+The clock starts after client construction. These timings exclude OS launch and web requests. Docker reported an unavailable shared font catalog. The offline checks passed. A public page that triggers a second request can take longer.
+
+A second ARM64 run served two pages over loopback with external networking disabled. A page containing only structured JSON stayed lightweight. The second page loaded an external script, called `fetch`, and updated its title in the same tab. The last step took about 1.36 seconds from the end of the JSON test. Public websites introduce additional network and page costs.
+
+In Windows QEMU on VioletOS `f463ad0a553a`, navigating to the local test during preload took **520 ms** to show the lightweight page (16,066 to 16,586 ms on the app clock). Once the worker was ready, a normal reload switched that same tab to Ladybird. It took **about 97 seconds** from the reload to observing the first interactive page in the cold emulator. Tapping the button changed the counter and background color. Worker readiness means the browser can accept a script page. The renderer may still need to load code and fonts. These measurements do not predict handset speed.
 
 ## Lightweight build
 

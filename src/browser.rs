@@ -480,6 +480,7 @@ impl<E: Engine> Browser<E> {
             }
         }
         match msg {
+            Message::ScriptPage(url) => self.use_scripts(id, url),
             Message::Started => {
                 if t.status != Status::Stopped {
                     t.start(self.now);

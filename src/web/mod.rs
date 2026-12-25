@@ -52,6 +52,7 @@ pub type SiteLinks = std::sync::Arc<[(String, String)]>;
 
 #[derive(Debug)]
 pub enum Message {
+    ScriptPage(String),
     SiteMenu(SiteLinks),
     Started,
     Location(String),
@@ -85,6 +86,7 @@ pub trait Engine {
     fn pause(&mut self, id: Id) {
         self.close(id);
     }
+    fn set_lightweight(&mut self, _id: Id, _on: bool) {}
     fn set_protection(&mut self, _policy: engine::shield::Protection) {}
     fn blocked_count(&self) -> u64 {
         0

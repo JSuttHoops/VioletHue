@@ -19,13 +19,13 @@ Tap **Explore VioletHue** for an offline tour.
 
 ## JavaScript and site compatibility
 
-The experimental **Full build** starts [Ladybird](https://github.com/nskpaun/violet-ladybird) in the background after VioletHue draws its first screen. You can search or read in a lightweight tab during startup. VioletOS may ask for network access while the engine starts.
+**The Full build supports JavaScript on device.** [Ladybird](https://github.com/nskpaun/violet-ladybird) starts in the background as soon as VioletHue draws its first screen. Once it’s ready, pages with scripts open automatically in the same tab. **JS** beside the address shows when LibJS is active.
 
-Choose **••• → Open with JavaScript** to open the same address in a new tab using LibWeb and LibJS on your device. Look for **JS** beside the address. Try `violethue://check` to test a button and text field offline.
+You can browse while Ladybird starts. Pages opened during startup stay lightweight so you keep your place. Reload a page after startup to enable its scripts. The first JavaScript page can take minutes in the Windows emulator. VioletOS may ask for network access during startup.
 
-The [standard release](https://github.com/JSuttHoops/VioletHue/releases/latest) and regular tabs keep JavaScript off. Reader, offline articles and VioletHue’s ad filters use this lightweight path. **JavaScript tabs use Ladybird’s own network stack and bypass those filters.** The first script page can take minutes in the Windows emulator. [Full build and tests](JAVASCRIPT.md)
+**Help make more sites work and load faster.** We welcome fixes and performance reports for sites like YouTube. Playback and sign-in still need testing. Direct MP4 links can use the native player. [Report a site](https://github.com/JSuttHoops/VioletHue/issues/new) with a public URL, what you tried and how long it took. [Contribute a fix](CONTRIBUTING.md) with before-and-after results.
 
-**YouTube and other script-heavy sites remain unsupported.** Playback and sign-in may fail even with JavaScript enabled. Direct MP4 links can still use the native player. [Request support](https://github.com/JSuttHoops/VioletHue/issues/new) with a public URL and the steps you tried.
+The [standard release](https://github.com/JSuttHoops/VioletHue/releases/latest) stays lightweight. For Reader, offline articles and VioletHue’s ad filters in the Full build, use **••• → Use lightweight mode**. When VioletHue detects scripts, Ladybird requests the page again through its own network stack. [Full build, request behavior and tests](JAVASCRIPT.md)
 
 ## Features
 

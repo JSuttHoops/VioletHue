@@ -40,6 +40,8 @@ impl<E: Engine> Browser<E> {
         }
         self.live.insert(id);
         if let Some(t) = self.tabs.by_id(id) {
+            self.engine
+                .set_lightweight(id, t.lightweight || t.current().reader_scroll.is_some());
             let request = if let Some(copy) = t.current().offline {
                 let Some(source) = self
                     .library
@@ -61,6 +63,29 @@ impl<E: Engine> Browser<E> {
         }
         self.sync_focus();
     }
+    // Upgrade the committed destination in place. Keep the original tab,
+    // history, and deck position, even when the engine slot needs a prompt.
+    pub(super) fn use_scripts(&mut self, id: Id, location: String) {
+        if !E::FULL || self.engine.scripts() != crate::web::ScriptState::Ready {
+            return;
+        }
+        let Some(url) = address::validated(&location) else {
+            return;
+        };
+        let Some(tab) = self.tabs.by_id_mut(id) else {
+            return;
+        };
+        if !tab.loading() || tab.script || tab.lightweight || tab.current().offline.is_some() {
+            return;
+        }
+        tab.redirect(url);
+        tab.script = true;
+        self.pause_view(id);
+        if self.tabs.active() == Some(id) && self.require_space(Pending::Restore(id, false)) {
+            self.open_view(id);
+        }
+    }
+
     fn require_space(&mut self, pending: Pending) -> bool {
         if self.live.is_empty() {
             return true;
@@ -148,13 +173,7 @@ impl<E: Engine> Browser<E> {
         }
     }
     pub(super) fn open(&mut self, value: &str, new: bool) {
-        let check = E::FULL && address::local(value) == Some("check");
-        let in_script = self.tabs.current().is_some_and(|t| t.script);
-        self.open_mode(
-            value,
-            new || (check && !in_script),
-            check || (!new && in_script),
-        );
+        self.open_mode(value, new, false);
     }
     pub(super) fn open_mode(&mut self, value: &str, new: bool, script: bool) {
         let Some(url) = address::validated(value) else {
@@ -202,6 +221,7 @@ impl<E: Engine> Browser<E> {
             } else {
                 tab.navigate(url.clone(), self.now);
                 if self.live.contains(&id) {
+                    self.engine.set_lightweight(id, tab.lightweight);
                     self.send(Request::Load(url, 0));
                 } else {
                     self.open_view(id);
@@ -255,10 +275,17 @@ impl<E: Engine> Browser<E> {
         if let Some(t) = self.tabs.current_mut()
             && t.move_by(d, self.now)
         {
+            let fallback = t.script
+                && t.history_flags
+                    .is_some_and(|flags| flags & (if d < 0 { 1 } else { 2 }) == 0);
             let offline = t.current().offline.is_some();
+            if offline || fallback {
+                t.script = false;
+                t.history_flags = None;
+            }
             let r = Request::Traverse(d, t.url().into(), t.current().scroll);
             self.change(Panel::Page);
-            if offline {
+            if offline || fallback {
                 self.discard(id);
             }
             if self.live.contains(&id) {
