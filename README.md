@@ -1,6 +1,9 @@
 # <img src="assets/violethue.svg" width="46" height="46" align="center" alt="Violet dots form five petals around a graphite globe"> VioletHue
 
-VioletHue is a mobile browser written in Rust for VioletOS. It builds on [VioletOS Ladybird](https://github.com/Immortal-Protocols/VioletOS/tree/ede6453b139adcd96c446c29d8a8f24e11a552da/apps/open/ladybird) with better CSS support for mobile pages and a customizable Reader.
+> [!NOTE]
+> **Developer’s note** — I’ve tested VioletHue in the VioletOS emulator on Windows. I’m still waiting for my Violet Phone, so I haven’t tested it on a handset yet. I’ll update this README as I run those tests.
+
+VioletHue is a denser, more opinionated take on [Violet Ladybird](https://github.com/Immortal-Protocols/VioletOS/tree/ede6453b139adcd96c446c29d8a8f24e11a552da/apps/open/ladybird), the browser that ships with VioletOS. It builds on Ladybird’s Rust HTML parser with broader mobile CSS support, overlapping tabs and a customizable Reader.
 
 <p align="center">
   <a href="assets/nasa.png"><img src="assets/nasa.png" width="32%" alt="NASA's Astronomy Picture of the Day open in VioletHue"></a>
@@ -12,9 +15,13 @@ VioletHue is a mobile browser written in Rust for VioletOS. It builds on [Violet
 
 The bottom search bar and overlapping tab cards were inspired by [Arc Search](https://resources.arc.net/hc/en-us/articles/25482329571479-Arc-for-iOS-Android-Arc-Search), which The Browser Company retired in December 2026.
 
-VioletHue uses Ladybird’s Rust HTML parser. To save space and speed up page loads, VioletHue ships without a JavaScript engine. Sites that depend on scripts may show incomplete pages or controls that don’t respond.
-
 Tap **Explore VioletHue** for an offline tour.
+
+## Site compatibility
+
+VioletHue keeps the browser small and page loads fast by leaving out JavaScript. **JavaScript-heavy sites such as YouTube aren’t supported.** You may see search results or a video page even when playback, sign-in or other controls don’t work. Direct MP4 links can still play in the native player.
+
+We’re exploring ways to add JavaScript while keeping startup fast and memory use low. [Request support for a site or feature](https://github.com/JSuttHoops/VioletHue/issues/new) or propose an implementation. A public URL and a short description of what you tried help us reproduce the problem.
 
 ## Features
 
@@ -41,7 +48,11 @@ flowchart LR
     class B,C other
 ```
 
-## Run in the emulator
+## Try VioletHue
+
+The [latest release](https://github.com/JSuttHoops/VioletHue/releases/latest) includes the ARM64 app, matching source code, license notices and checksums.
+
+### Windows emulator
 
 Place the repo at `apps/violethue` in a [prepared Windows workspace](GUIDE.md#build-from-the-windows-workspace). Run these commands from the folder containing `violet.cmd` with Docker running in Linux container mode.
 
@@ -54,9 +65,15 @@ python apps/violethue/tools/prepare.py --media
 
 [Guide](GUIDE.md) · [CSS support](MOBILE-CSS.md) · [Memory](MEMORY.md) · [Speed](PERFORMANCE.md) · [Credits](CREDITS.md)
 
+### macOS
+
+Our current test setup targets Windows. If you use a Mac, we’d love help getting VioletHue running with [Violet Agent for macOS](https://github.com/Immortal-Protocols/VioletOS/blob/main/companion/mac/README.md), the VioletOS companion app. Please open a pull request with any setup steps, test scripts and results that other Mac users can reproduce.
+
 ## Contributing and licensing
 
 We welcome contributions made with coding agents. See [how to contribute](CONTRIBUTING.md) for tests and documentation.
+
+We also encourage VioletHue contributors to [contribute to Violet Ladybird](https://github.com/Immortal-Protocols/VioletOS/tree/main/apps/open/ladybird). If you fix a layout bug or improve page loading, consider sharing the fix and a small test [upstream](https://github.com/Immortal-Protocols/VioletOS/blob/main/CONTRIBUTING.md) so people using the built-in browser benefit too.
 
 VioletHue’s original code uses the [MIT License](LICENSE). If you build on it, we’d appreciate a link back. [Third-party code, fonts, filters and images](CREDITS.md) retain their own terms.
 
