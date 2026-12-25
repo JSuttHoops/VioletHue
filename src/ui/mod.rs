@@ -320,6 +320,10 @@ impl Ui<'_> {
             }
             let mut action = Some(("Reload", Action::Reload));
             let text = match tab.status {
+                Status::Failed(engine::shield::BLOCK_MESSAGE) => {
+                    action = Some(("Ad blocking", Action::Shield));
+                    engine::shield::BLOCK_MESSAGE
+                }
                 Status::Failed(why) => why,
                 Status::Paused => {
                     action = Some(("Resume", Action::Pick(tab.id)));
@@ -351,10 +355,10 @@ impl Ui<'_> {
             let cy = (v.y0 + v.y1) / 2;
             if !text.is_empty() {
                 self.icon(
-                    if tab.status == Status::Paused {
-                        Icon::Pause
-                    } else {
-                        Icon::Globe
+                    match tab.status {
+                        Status::Paused => Icon::Pause,
+                        Status::Failed(engine::shield::BLOCK_MESSAGE) => Icon::Shield,
+                        _ => Icon::Globe,
                     },
                     W / 2,
                     cy - 165,

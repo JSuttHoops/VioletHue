@@ -8,6 +8,8 @@ Tap **Explore VioletHue** for an offline tour. Open an article and choose **•�
 
 On startup, dots gather into a violet around a globe. **Settings → Reduce motion** skips the animation. **Use flower on Home** adds a monochrome version to the launcher.
 
+Ad blocking is on by default. Open **Settings → Ad blocking** to pause it or adjust ad requests, trackers, redirects, link cleanup and ad spaces. Reload the page after a change. [Filter behavior and limits](GUIDE.md#ad-blocking).
+
 ## Tabs
 
 You can keep 12 tabs open. At most two keep a live page in memory. If VioletHue detects edits in a form, it asks before putting that tab to sleep.

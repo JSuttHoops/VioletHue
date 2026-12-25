@@ -1,6 +1,6 @@
 //! Keep decoded pixels close to the reading position. A long article
 //! can show its last photograph without retaining all the earlier ones.
-use super::{Pictures, address, image, layout};
+use super::{Pictures, Protection, ResourceKind, address, image, layout, native::Url};
 
 const MARGIN: i32 = 240;
 const MAX_NEARBY: usize = 8;
@@ -9,6 +9,8 @@ pub(super) type Job = (String, u32);
 
 #[derive(Default)]
 pub(super) struct Window {
+    base: Option<Url>,
+    policy: Protection,
     area: Option<(i32, i32)>,
     slots: Vec<Job>,
     next: usize,
@@ -16,6 +18,23 @@ pub(super) struct Window {
 }
 
 impl Window {
+    pub(super) fn on_page(location: &str, policy: Protection) -> Self {
+        Self {
+            base: Url::parse(location),
+            policy,
+            ..Self::default()
+        }
+    }
+
+    pub(super) fn set_protection(&mut self, policy: Protection) {
+        if (policy.enabled, policy.ads, policy.trackers)
+            != (self.policy.enabled, self.policy.ads, self.policy.trackers)
+        {
+            self.area = None;
+        }
+        self.policy = policy;
+    }
+
     /// A Reader switch or reflow can change every image rectangle at the
     /// same scroll offset. Keep useful cached pixels and replan immediately.
     pub(super) fn relayout(&mut self, images: &[layout::ImageSlot], y: i32, h: i32) {
@@ -77,6 +96,7 @@ impl Window {
                 let r = image.rect;
                 if r.y1 <= y.saturating_sub(margin)
                     || r.y0 >= bottom.saturating_add(margin)
+                    || (margin > 0 && r.y1 > y && r.y0 < bottom)
                     || r.is_empty()
                     || image.src.is_empty()
                     || image.src.len() > address::LIMIT
@@ -87,6 +107,15 @@ impl Window {
                 if let Some((_, w)) = self.slots.iter_mut().find(|(key, _)| key == &image.src) {
                     *w = (*w).max(width);
                 } else if self.slots.len() < MAX_NEARBY {
+                    if self.policy.enabled
+                        && (self.policy.ads || self.policy.trackers)
+                        && !image.src.starts_with("data:")
+                        && let Some(target) =
+                            self.base.as_ref().and_then(|base| base.join(&image.src))
+                        && self.policy.skip_resource(&target, ResourceKind::Image)
+                    {
+                        continue;
+                    }
                     self.slots.push((image.src.clone(), width));
                 }
             }
@@ -156,6 +185,22 @@ mod tests {
             height: 1,
             pixels: vec![0; n],
         }
+    }
+    #[test]
+    fn rejected_images_do_not_crowd_out_article_photos() {
+        let mut w = Window::on_page("https://news.test/story", Protection::default());
+        let mut list: Vec<_> = (0..MAX_NEARBY)
+            .map(|i| slot(&format!("/ads/{i}.jpg"), 100, 220))
+            .collect();
+        list.push(slot("https://pixel.google-analytics.com/collect", 120, 1));
+        list.push(slot("/photo.jpg", 200, 550));
+        assert_eq!(w.batch(&list, 0, 740), [("/photo.jpg".into(), 550)]);
+        assert!(w.batch(&list, 0, 740).is_empty());
+        w.set_protection(Protection {
+            enabled: false,
+            ..Default::default()
+        });
+        assert_eq!(w.batch(&list, 0, 740)[0].0, "/ads/0.jpg");
     }
     #[test]
     fn select_visible_first_deduplicate_and_drop_offscreen_pixels() {

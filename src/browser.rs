@@ -46,6 +46,7 @@ pub enum Panel {
     Tabs,
     Pins,
     Settings,
+    Shield,
     Providers,
     Instance,
     Appearance,
@@ -55,6 +56,15 @@ pub enum Panel {
     Find,
     Info,
     Link,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Filter {
+    Master,
+    Ads,
+    Trackers,
+    Redirects,
+    CleanLinks,
+    Cosmetic,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Pref {
@@ -93,6 +103,8 @@ pub enum Action {
     Clear,
     ConfirmClear,
     Settings,
+    Shield,
+    ToggleProtection(Filter),
     Pref(Pref),
     Providers,
     Provider(Provider),
@@ -205,7 +217,8 @@ pub struct Browser<E: Engine> {
 }
 
 impl<E: Engine> Browser<E> {
-    pub fn new(engine: E, prefs: Profile) -> Self {
+    pub fn new(mut engine: E, prefs: Profile) -> Self {
+        engine.set_protection(prefs.protection);
         let reduced = prefs.reduced_motion;
         Self {
             tabs: Tabs::default(),

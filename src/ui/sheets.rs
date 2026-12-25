@@ -157,8 +157,9 @@ impl Ui<'_> {
             ),
             Panel::Settings => (
                 "Settings",
-                if a.prefs.pins.is_empty() { 1160 } else { 1264 },
+                if a.prefs.pins.is_empty() { 1264 } else { 1368 },
             ),
+            Panel::Shield => ("Ad blocking", 1216),
             Panel::Providers => ("Search engine", 702),
             Panel::Clear => ("Clear pins?", 530),
             Panel::Pin => ("Save this address?", 700),
@@ -192,6 +193,7 @@ impl Ui<'_> {
         self.button(Icon::Close, 642, top + 94, 34, INK, Action::Dismiss);
         match a.panel {
             Panel::Settings => self.settings(a, top, height),
+            Panel::Shield => self.shield(a, top),
             Panel::Navigation => self.navigation(a, top),
             Panel::Tabs | Panel::Pins => self.list(a, top),
             Panel::Providers => {
@@ -438,15 +440,8 @@ impl Ui<'_> {
         self.icon(icon, 69, y, 40, if ink == RED { RED } else { PRIMARY });
         let w = if value.is_empty() { 446 } else { 312 };
         self.left(title, 117, y, w, medium(self.size(29), ink));
-        if matches!(action, Action::Pref(_)) {
-            let on = switch.unwrap_or(false);
-            self.c.round_rect(
-                R(575, y - 28, 675, y + 28),
-                28.,
-                if on { PRIMARY } else { 0xffcbc8d4 },
-            );
-            self.c
-                .circle(if on { 647. } else { 603. }, y as f32, 22., WHITE);
+        if matches!(action, Action::Pref(_) | Action::ToggleProtection(_)) {
+            self.toggle(y, switch.unwrap_or(false), true);
         } else if switch == Some(true) {
             self.icon(Icon::Check, 646, y, 36, PRIMARY);
         } else {
@@ -456,6 +451,110 @@ impl Ui<'_> {
         }
         self.hit(r, action);
     }
+    fn shield<E: Engine>(&mut self, a: &Browser<E>, top: i32) {
+        let policy = a.prefs.protection;
+        self.row(
+            top + 203,
+            Icon::Shield,
+            "Enable blocking",
+            "",
+            Action::ToggleProtection(Filter::Master),
+            Some(policy.enabled),
+        );
+        self.c.fill(R(43, top + 271, W - 43, top + 273), RULE);
+        let options = [
+            (
+                Filter::Ads,
+                "Ad requests",
+                "Block ad hosts, images and styles.",
+                policy.ads,
+            ),
+            (
+                Filter::Trackers,
+                "Trackers",
+                "Block known analytics and tracking pixels.",
+                policy.trackers,
+            ),
+            (
+                Filter::Redirects,
+                "Ad redirects",
+                "Stop links and redirects to known ad hosts.",
+                policy.redirects,
+            ),
+            (
+                Filter::CleanLinks,
+                "Clean links",
+                "Remove tracking tags such as utm_source.",
+                policy.clean_links,
+            ),
+            (
+                Filter::Cosmetic,
+                "Hide ad spaces",
+                "Remove marked ad slots before layout.",
+                policy.cosmetic,
+            ),
+        ];
+        for (i, (option, title, explanation, enabled)) in options.into_iter().enumerate() {
+            let y = top + 354 + i as i32 * 138;
+            let r = R(28, y - 65, W - 28, y + 65);
+            let action = Action::ToggleProtection(option);
+            if policy.enabled {
+                if self.pressed(&action) {
+                    self.c.round_rect(r, 25., LILAC);
+                }
+                self.hit(r, action);
+            }
+            self.left(
+                title,
+                46,
+                y - 23,
+                508,
+                medium(self.size(30), if policy.enabled { INK } else { MUTED }),
+            );
+            self.left(explanation, 46, y + 24, 511, regular(self.size(22), MUTED));
+            self.toggle(y, enabled, policy.enabled);
+        }
+        self.c.fill(R(43, top + 986, W - 43, top + 988), RULE);
+        let blocked = a.engine.blocked_count();
+        let count = if blocked == 1 {
+            "1 request blocked this session".to_string()
+        } else {
+            format!("{blocked} requests blocked this session")
+        };
+        self.mid(
+            &count,
+            W / 2,
+            top + 1051,
+            W - 66,
+            medium(self.size(26), PURPLE),
+        );
+        let hint = if policy.enabled {
+            "Reload open pages to apply changes."
+        } else {
+            "Off for all sites. Your choices are saved."
+        };
+        self.mid(
+            hint,
+            W / 2,
+            top + 1112,
+            W - 66,
+            regular(self.size(25), MUTED),
+        );
+    }
+
+    fn toggle(&mut self, y: i32, on: bool, enabled: bool) {
+        let color = if !enabled {
+            RULE
+        } else if on {
+            PRIMARY
+        } else {
+            0xffcbc8d4
+        };
+        self.c.round_rect(R(575, y - 28, 675, y + 28), 28., color);
+        self.c
+            .circle(if on { 647. } else { 603. }, y as f32, 22., WHITE);
+    }
+
     fn settings<E: Engine>(&mut self, a: &Browser<E>, top: i32, height: i32) {
         let p = &a.prefs;
         self.row(
@@ -474,7 +573,15 @@ impl Ui<'_> {
             Action::Pins,
             None,
         );
-        self.c.fill(R(43, top + 370, W - 43, top + 372), RULE);
+        self.row(
+            top + 414,
+            Icon::Shield,
+            "Ad blocking",
+            if p.protection.enabled { "On" } else { "Off" },
+            Action::Shield,
+            None,
+        );
+        self.c.fill(R(43, top + 474, W - 43, top + 476), RULE);
         for (i, (label, pref, value, icon)) in [
             ("Reduce motion", Pref::Motion, p.reduced_motion, Icon::Pause),
             ("Solid sheets", Pref::Solid, p.solid_sheets, Icon::Eye),
@@ -484,7 +591,7 @@ impl Ui<'_> {
         .enumerate()
         {
             self.row(
-                top + 437 + i as i32 * 105,
+                top + 541 + i as i32 * 105,
                 icon,
                 label,
                 "",
@@ -492,9 +599,9 @@ impl Ui<'_> {
                 Some(value),
             );
         }
-        self.c.fill(R(43, top + 712, W - 43, top + 714), RULE);
+        self.c.fill(R(43, top + 816, W - 43, top + 818), RULE);
         self.row(
-            top + 775,
+            top + 879,
             Icon::Book,
             "Explore VioletHue",
             "",
@@ -502,17 +609,24 @@ impl Ui<'_> {
             None,
         );
         self.row(
-            top + 877,
+            top + 981,
             Icon::Globe,
             "Use flower on Home",
             "",
             Action::InstallFlower,
             None,
         );
-        self.row(top + 981, Icon::Home, "Violet Home", "", Action::Home, None);
+        self.row(
+            top + 1085,
+            Icon::Home,
+            "Violet Home",
+            "",
+            Action::Home,
+            None,
+        );
         if !p.pins.is_empty() {
             self.row(
-                top + 1085,
+                top + 1189,
                 Icon::Trash,
                 "Clear pins",
                 "",

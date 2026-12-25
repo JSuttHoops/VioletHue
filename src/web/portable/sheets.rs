@@ -10,7 +10,11 @@ use std::time::{Duration, Instant};
 const BATCH: usize = 3;
 const LIMIT: usize = 18;
 
-pub(super) fn linked_styles(doc: &Document, base: &Url) -> Vec<(usize, Url)> {
+pub(super) fn linked_styles(
+    doc: &Document,
+    base: &Url,
+    policy: super::Protection,
+) -> Vec<(usize, Url)> {
     let mut urls = Vec::new();
     for n in 1..=doc.nodes.len() {
         if doc.name(n) != "link"
@@ -35,6 +39,7 @@ pub(super) fn linked_styles(doc: &Document, base: &Url) -> Vec<(usize, Url)> {
             && let Some(u) = base.join(href)
             && (!base.https || u.https)
             && !u.is_private_or_local_host()
+            && !policy.skip_resource(&u, super::ResourceKind::Stylesheet)
         {
             urls.push((n, u));
             if urls.len() == LIMIT {
@@ -84,6 +89,23 @@ pub(super) fn assemble(
 }
 
 #[test]
+fn denied_styles_do_not_consume_the_page_budget() {
+    engine::register_names();
+    let base = Url::parse("https://news.test/story").unwrap();
+    let mut html = "<link rel=stylesheet href='/ads/slot.css'>".repeat(LIMIT);
+    html += "<link rel=stylesheet href='/article.css'>";
+    let doc = engine::dom::parse(&html);
+    let plan = linked_styles(&doc, &base, Default::default());
+    assert_eq!(plan.len(), 1);
+    assert_eq!(plan[0].1.path, "/article.css");
+    let off = engine::shield::Protection {
+        ads: false,
+        ..Default::default()
+    };
+    assert_eq!(linked_styles(&doc, &base, off).len(), LIMIT);
+}
+
+#[test]
 fn preserves_cascade_through_misses_and_late_matching_rule() {
     engine::register_names();
     let base = Url::parse("https://example.org/").unwrap();
@@ -93,7 +115,7 @@ fn preserves_cascade_through_misses_and_late_matching_rule() {
     }
     html += "<style>p{color:red}</style><p>visible</p>";
     let doc = engine::dom::parse(&html);
-    let plan = linked_styles(&doc, &base);
+    let plan = linked_styles(&doc, &base, Default::default());
     assert_eq!(plan.len(), LIMIT);
     let mut index = 0;
     let sheet = assemble(&doc, &plan, |urls| {

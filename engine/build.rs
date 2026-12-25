@@ -12,6 +12,8 @@ use std::fmt::Write;
 use std::fs;
 use std::path::PathBuf;
 mod adapt;
+mod net_adapter;
+mod rule_key;
 
 fn names(source: &str, macro_name: &str) -> Vec<(String, String)> {
     let needle = format!("{macro_name}(");
@@ -53,6 +55,8 @@ fn adapted(name: &str) -> String {
 fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
+    net_adapter::build(&manifest, &out_dir, adapted("net"));
+
     fs::write(out_dir.join("dom.rs"), adapted("dom")).unwrap();
     let mut css = adapted("style");
     hook(

@@ -53,6 +53,10 @@ pub trait Engine {
     const LIMIT: usize;
     const CAN_FIND: bool;
     const CAN_ZOOM: bool;
+    fn set_protection(&mut self, _policy: engine::shield::Protection) {}
+    fn blocked_count(&self) -> u64 {
+        0
+    }
     /// A successful paint replaces every pixel of the viewport.
     const OPAQUE_FRAME: bool = false;
     /// Check the shared app pool only on a request for another live view.

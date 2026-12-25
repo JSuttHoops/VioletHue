@@ -58,9 +58,12 @@ pub mod layout {
     include!(concat!(env!("OUT_DIR"), "/layout.rs"));
     include!("placement.rs");
 }
-#[rustfmt::skip]
-#[path = "../build/sdk/apps/open/ladybird/src/net.rs"]
-pub mod net;
+mod rule_key;
+pub mod shield;
+#[allow(dead_code)]
+pub mod net {
+    include!(concat!(env!("OUT_DIR"), "/net.rs"));
+}
 pub mod reader {
     include!(concat!(env!("OUT_DIR"), "/reader.rs"));
 

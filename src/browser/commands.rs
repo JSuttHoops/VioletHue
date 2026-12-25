@@ -18,7 +18,7 @@ impl<E: Engine> Browser<E> {
             }
             Panel::Providers => self.choose_from,
             Panel::Instance => Panel::Providers,
-            Panel::Clear => Panel::Settings,
+            Panel::Clear | Panel::Shield => Panel::Settings,
             Panel::Pin | Panel::Info => {
                 self.recent_pin = None;
                 Panel::Menu
@@ -178,6 +178,24 @@ impl<E: Engine> Browser<E> {
                 self.alert("Pins cleared");
             }
             Settings => self.change(Panel::Settings),
+            Shield => self.change(Panel::Shield),
+            ToggleProtection(filter) if self.panel == Panel::Shield => {
+                let policy = &mut self.prefs.protection;
+                if filter != Filter::Master && !policy.enabled {
+                    return;
+                }
+                let option = match filter {
+                    Filter::Master => &mut policy.enabled,
+                    Filter::Ads => &mut policy.ads,
+                    Filter::Trackers => &mut policy.trackers,
+                    Filter::Redirects => &mut policy.redirects,
+                    Filter::CleanLinks => &mut policy.clean_links,
+                    Filter::Cosmetic => &mut policy.cosmetic,
+                };
+                *option ^= true;
+                self.engine.set_protection(*policy);
+                self.changed_prefs();
+            }
             Pref(p) => {
                 match p {
                     crate::browser::Pref::Motion => self.prefs.reduced_motion ^= true,

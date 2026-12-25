@@ -31,6 +31,7 @@ pub enum Icon {
     ZoomIn,
     Eye,
     Globe,
+    Shield,
     Info,
     Pause,
     Trash,
@@ -294,6 +295,23 @@ pub fn draw(c: &mut Canvas, icon: Icon, x: i32, y: i32, size: i32, ink: Color) {
                     ],
                 );
             }
+        }
+        Shield => {
+            line(
+                c,
+                &[
+                    (12., 2.),
+                    (21., 5.5),
+                    (20., 14.),
+                    (17., 18.5),
+                    (12., 22.),
+                    (7., 18.5),
+                    (4., 14.),
+                    (3., 5.5),
+                    (12., 2.),
+                ],
+            );
+            line(c, &[(8., 11.5), (11., 14.5), (16., 9.)]);
         }
         Info => {
             circ(c, 12., 12., 9.);

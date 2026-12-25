@@ -20,6 +20,18 @@ To use SearXNG, choose it and type or paste the HTTPS root or search URL of a tr
 
 **Need an instance? Click here!** opens [searx.space](https://searx.space/) in a new tab. Scroll past the table headings, hold an HTTPS instance link and tap **Copy link**. Tap the address bar, then the violet magnifier, **SearXNG → Paste → Save**. The internal clipboard clears when VioletHue loses focus. You can switch away and keep the instance for later. **Forget instance** removes the saved endpoint and returns active SearXNG users to DuckDuckGo Lite.
 
+## Ad blocking
+
+**Settings → Ad blocking** starts with all five protections enabled. Pausing keeps your choices. Changes affect new requests. Reload an open page to rebuild its layout. The session count covers blocked requests, excluding hidden elements.
+
+- **Ad requests** and **Trackers** filter images and styles by host and a few specific paths. Blocked candidates leave room for article photos and styles.
+- **Ad redirects** checks direct links and each HTTP redirect against known ad destinations. A blocked page links back to these controls. If a legitimate link fails, turn off this switch, retry and turn it back on.
+- **Clean links** removes recognized tracking parameters from page requests. **Hide ad spaces** removes explicitly marked containers before layout and Reader extraction.
+
+[The matcher](engine/shield.rs) reads a shared, sorted index of 61-bit domain fingerprints and three flags per entry. Builds reject collisions within the list. An unrelated host could theoretically match a fingerprint. The cache separates request kinds and network settings. No background updater runs on the phone.
+
+VioletHue supports a subset of EasyList and EasyPrivacy. It skips conditional rules it cannot interpret and runs no extension scripts. To refresh the snapshot, review the revision in [filter_lists.py](tools/filter_lists.py), run `python tools/filter_lists.py` from this app directory, inspect the diff, update [credits](CREDITS.md#ad-blocking) and rerun the checks.
+
 ## Reader
 
 On supported articles **••• → Reader** opens a local reading layout. The thin line above the toolbar tracks scroll progress. Reading time is an estimate at 220 words per minute. Tap **Aa** for a live preview. Changes apply to all open Readers and persist for future articles. **Reset** restores Paper, Source Serif, 20 px and normal spacing.
@@ -38,7 +50,7 @@ The app embeds unmodified [Source Serif 4 Regular and Semibold](https://github.c
 
 ## How it works
 
-[The engine adapter](engine/lib.rs) compiles the [VioletOS browser’s](https://github.com/Immortal-Protocols/VioletOS/tree/ede6453b139adcd96c446c29d8a8f24e11a552da/apps/open/ladybird) AK strings, DOM, HTTP, URL, raster image and embedded page data modules directly. The [build adapter](engine/build.rs) exposes the stock Reader selection and adds CSS and image sizing hooks to build-time copies of the style and layout modules. It leaves the SDK checkout unchanged. The [Ladybird Rust HTML tokenizer and tree builder](https://github.com/LadybirdBrowser/ladybird/tree/c87319cd8b89404aff26d791fb6a2c8007fe1b65/Libraries/LibWeb/HTML/Parser/Rust) come from VioletOS’s own fetch script.
+[The engine adapter](engine/lib.rs) compiles the [VioletOS browser’s](https://github.com/Immortal-Protocols/VioletOS/tree/ede6453b139adcd96c446c29d8a8f24e11a552da/apps/open/ladybird) AK strings, URL, raster image and embedded page data modules directly. The [build adapter](engine/build.rs) exposes the stock Reader selection and adds DOM, CSS, image sizing and network hooks to build-time copies of the SDK modules. It leaves the SDK checkout unchanged. The [Ladybird Rust HTML tokenizer and tree builder](https://github.com/LadybirdBrowser/ladybird/tree/c87319cd8b89404aff26d791fb6a2c8007fe1b65/Libraries/LibWeb/HTML/Parser/Rust) come from VioletOS’s own fetch script.
 
 VioletHue implements its own app entry point, touch UI, keyboard, navigation, tab lifetime, preferences and scheduling. It runs in one ARM64 app. It requires neither a modified OS image nor full Hue’s renderer, network and GPU helper executables.
 

@@ -1,4 +1,5 @@
 //! Native VioletOS parser, networking, layout, forms and painting.
+mod blocking;
 mod codecs;
 mod images;
 mod menus;
@@ -18,6 +19,7 @@ use engine::{
     dom, hydrate, image,
     layout::{self, FieldKind, Item, Layout},
     net::{self, ResourceKind},
+    shield::{self, Protection},
     style, url as native,
 };
 use std::{
@@ -284,7 +286,13 @@ fn as_document(text: String, content_type: &str) -> String {
     html
 }
 
-fn read(url: &str, job: &Arc<AtomicU64>, n: u64, refresh: bool) -> Result<Content, &'static str> {
+fn read(
+    url: &str,
+    job: &Arc<AtomicU64>,
+    n: u64,
+    refresh: bool,
+    policy: Protection,
+) -> Result<Content, &'static str> {
     let (location, html, site) = if let Some(key) = address::local(url) {
         (
             url.to_string(),
@@ -293,13 +301,25 @@ fn read(url: &str, job: &Arc<AtomicU64>, n: u64, refresh: bool) -> Result<Conten
         )
     } else {
         let base = native::Url::parse(url).ok_or("Check this address")?;
-        let fetch = if refresh {
-            net::load_uncached
-        } else {
-            net::load_with_cancel
-        };
-        let response = fetch(&base, ResourceKind::Html, Some(job), n)
-            .map_err(|_| "Couldn’t reach this site")?;
+        let response = net::load_inner(
+            policy,
+            &base,
+            ResourceKind::Html,
+            !refresh,
+            None,
+            Some(job),
+            n,
+        )
+        .map_err(|error| {
+            if error
+                .get_ref()
+                .is_some_and(|inner| inner.is::<shield::Blocked>())
+            {
+                shield::BLOCK_MESSAGE
+            } else {
+                "Couldn’t reach this site"
+            }
+        })?;
         let page = response.page;
         if response.downgraded {
             return Err("Redirected to unencrypted HTTP");
@@ -325,6 +345,9 @@ fn read(url: &str, job: &Arc<AtomicU64>, n: u64, refresh: bool) -> Result<Conten
     if job.load(Ordering::Relaxed) != n {
         return Err("Stopped");
     }
+    if policy.enabled && policy.cosmetic && site.is_some() {
+        blocking::hide_slots(&mut doc);
+    }
     if fetch_styles {
         mobile::choose_sources(&mut doc);
     }
@@ -333,17 +356,24 @@ fn read(url: &str, job: &Arc<AtomicU64>, n: u64, refresh: bool) -> Result<Conten
         mobile::prepare(&mut doc);
     }
     let sheet = if let Some(base) = site.as_ref().filter(|_| fetch_styles) {
-        let urls = linked_styles(&doc, base);
+        let urls = linked_styles(&doc, base, policy);
         sheets::assemble(&doc, &urls, |batch| {
-            net::fetch_subresources(batch, ResourceKind::Stylesheet, Some(base), Some(job), n)
-                .items
-                .into_iter()
-                .map(|resp| {
-                    resp.page
-                        .filter(|p| p.status == 200)
-                        .map(|p| net::decode(&p.body, &p.content_type))
-                })
-                .collect()
+            net::fetch_filtered(
+                policy,
+                batch,
+                ResourceKind::Stylesheet,
+                Some(base),
+                Some(job),
+                n,
+            )
+            .items
+            .into_iter()
+            .map(|resp| {
+                resp.page
+                    .filter(|p| p.status == 200)
+                    .map(|p| net::decode(&p.body, &p.content_type))
+            })
+            .collect()
         })
     } else {
         style::Sheet::from_document(&doc, &[])
@@ -381,6 +411,7 @@ fn pictures(
     token: &Arc<AtomicU64>,
     seq: u64,
     mut budget: usize,
+    policy: Protection,
 ) -> Pictures {
     let mut out = Pictures::new();
     if address::local(url).is_some() {
@@ -415,7 +446,14 @@ fn pictures(
         return out;
     }
     let urls: Vec<_> = jobs.iter().map(|(_, _, u)| u.clone()).collect();
-    let result = net::fetch_subresources(&urls, ResourceKind::Image, Some(&base), Some(token), seq);
+    let result = net::fetch_filtered(
+        policy,
+        &urls,
+        ResourceKind::Image,
+        Some(&base),
+        Some(token),
+        seq,
+    );
     for ((key, width, _), response) in jobs.into_iter().zip(result.items) {
         if seq == token.load(Ordering::Relaxed)
             && let Some(p) = response.page
@@ -430,6 +468,7 @@ fn pictures(
 }
 
 pub struct Portable {
+    protection: Protection,
     views: BTreeMap<Id, Document>,
     tx: mpsc::SyncSender<DeliveryTo>,
     page_slots: Slots<2>,
@@ -449,6 +488,7 @@ impl Portable {
         // unwinds. One visible tab at a time can request a pair of pictures.
         let (tx, rx) = mpsc::sync_channel(3);
         Self {
+            protection: Protection::default(),
             views: BTreeMap::new(),
             tx,
             rx,
@@ -497,6 +537,7 @@ impl Portable {
                     return;
                 };
                 let url = view.url.clone();
+                let policy = self.protection;
                 let (token, tx) = (view.job.clone(), self.tx.clone());
                 let seq = token.load(Ordering::Relaxed);
                 let result = std::thread::Builder::new()
@@ -505,7 +546,7 @@ impl Portable {
                         if token.load(Ordering::Relaxed) != seq {
                             return;
                         }
-                        let delivery = match read(&url, &token, seq, refresh) {
+                        let delivery = match read(&url, &token, seq, refresh, policy) {
                             Ok(content) => Delivery::Html(Box::new(content)),
                             Err(e) => Delivery::Failure(e),
                         };
@@ -562,6 +603,7 @@ impl Portable {
                         .copied()
                         .unwrap_or(0)
                 };
+                view.pictures = images::Window::on_page(&location, self.protection);
                 view.url = location.clone();
                 view.scroll(y);
                 self.queue.extend([
@@ -600,10 +642,11 @@ impl Portable {
             let (token, tx) = (view.job.clone(), self.tx.clone());
             let location = view.url.clone();
             let budget = view.pictures.budget();
+            let policy = self.protection;
             if std::thread::Builder::new()
                 .stack_size(3 << 20)
                 .spawn(move || {
-                    let photos = pictures(&location, files, &token, seq, budget);
+                    let photos = pictures(&location, files, &token, seq, budget, policy);
                     if token.load(Ordering::Relaxed) == seq {
                         let _ = tx.send(DeliveryTo(id, seq, Delivery::Images(photos), slot));
                     }
@@ -617,6 +660,15 @@ impl Portable {
 }
 
 impl Engine for Portable {
+    fn set_protection(&mut self, policy: Protection) {
+        self.protection = policy;
+        for view in self.views.values_mut() {
+            view.pictures.set_protection(policy);
+        }
+    }
+    fn blocked_count(&self) -> u64 {
+        net::blocked_count()
+    }
     const NAME: &'static str = "Violet parser · No JavaScript";
     const LIMIT: usize = 2;
     const OPAQUE_FRAME: bool = true;
@@ -845,7 +897,7 @@ impl Engine for Portable {
     fn trim(&mut self) {
         net::clear_cache();
         for view in self.views.values_mut().filter(|v| !v.visible) {
-            view.pictures = images::Window::default();
+            view.pictures = images::Window::on_page(&view.url, self.protection);
         }
     }
     fn has_work(&self) -> bool {
@@ -954,7 +1006,7 @@ mod tests {
         let url = native::Url::parse("https://example.org/").unwrap();
         let plain = as_document(content.to_owned(), "text/plain; charset=utf-8");
         let (doc, _) = parse_page(&plain, Some(&url));
-        assert!(linked_styles(&doc, &url).is_empty());
+        assert!(linked_styles(&doc, &url, Default::default()).is_empty());
         assert_eq!(doc.text(1), content);
         assert_eq!(as_document(content.to_owned(), "text/html"), content);
     }
@@ -970,7 +1022,7 @@ mod tests {
         let (doc, fetch) = parse_page(html, Some(&site));
         assert!(!fetch);
         assert!(doc.text(1).contains("a colony of puffins"));
-        assert!(linked_styles(&doc, &site).is_empty());
+        assert!(linked_styles(&doc, &site, Default::default()).is_empty());
     }
 
     #[test]
@@ -987,7 +1039,7 @@ mod tests {
             <link rel="stylesheet" href="/5"><link rel="stylesheet" href="/6">"#;
         let (doc, fetch) = parse_page(html, Some(&site));
         assert!(fetch);
-        let urls = linked_styles(&doc, &site);
+        let urls = linked_styles(&doc, &site, Default::default());
         assert_eq!(urls.len(), 7);
         assert_eq!(urls[0].1.document(), "https://example.org/page.css");
         assert_eq!(urls[6].1.document(), "https://example.org/6");

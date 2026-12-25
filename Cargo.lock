@@ -223,6 +223,7 @@ version = "0.1.0"
 dependencies = [
  "ak",
  "libweb_html_tokenizer",
+ "serde",
  "taffy",
  "violethue-host",
 ]

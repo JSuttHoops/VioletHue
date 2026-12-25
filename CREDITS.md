@@ -7,6 +7,11 @@
 - [Source Serif 4](https://github.com/adobe-fonts/source-serif) Regular and Semibold are by Adobe. The packaged fonts use the [SIL Open Font License 1.1](fonts/LICENSE.md).
 - [Reeeed](https://github.com/nate-parrott/reeeed) inspired the Reader presentation.
 
+## Ad blocking
+
+- [The EasyList authors](https://easylist.to/) maintain [EasyList and EasyPrivacy](https://github.com/easylist/easylist/tree/2657c4c8684708005658518270308e3f2709cbdc). VioletHue [selects and deduplicates host rules](tools/filter_lists.py), adds local and SDK rules and compiles a compact index. The [adapted list](engine/filters.txt) and compiled filter data use [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/) under the [upstream license](https://easylist.to/pages/licence.html).
+- [uBlock Origin](https://github.com/gorhill/uBlock/wiki/Strict-blocking) informed navigation blocking. The Rust implementation includes no extension code.
+
 ## CSS layout
 
 The row flex and grid adapter uses [Taffy 0.7.7](https://crates.io/crates/taffy/0.7.7) with the tree, flexbox, grid and standard library features. Taffy’s contributors and the original Stretch authors are credited in the [MIT notice](engine/LICENSE-Taffy.md). VioletHue builds a short-lived tree for each supported container and uses the existing browser for measurement, text, links, controls and drawing.

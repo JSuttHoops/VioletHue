@@ -13,6 +13,7 @@ use violethue::{
 
 #[derive(Default)]
 struct Spy {
+    protection: Option<engine::shield::Protection>,
     live: HashSet<Id>,
     sent: Vec<(Id, Request)>,
     queue: Vec<(Id, Message)>,
@@ -27,6 +28,9 @@ impl Engine for Spy {
     const CAN_FIND: bool = true;
     const CAN_ZOOM: bool = true;
     const OPAQUE_FRAME: bool = true;
+    fn set_protection(&mut self, policy: engine::shield::Protection) {
+        self.protection = Some(policy);
+    }
     fn needs_single_view(&self) -> bool {
         self.tight_pool
     }
@@ -1276,4 +1280,72 @@ fn reduced_motion_and_selections_do_not_repaint_an_idle_caret() {
     a.dirty = false;
     a.update(1080);
     assert!(!a.dirty);
+}
+
+#[test]
+fn ad_blocking_defaults_persist_and_individual_switches_survive_pausing() {
+    use engine::shield::Protection;
+    use violethue::browser::Filter;
+    let on = Protection::default();
+    assert!(on.enabled && on.ads && on.trackers && on.redirects && on.clean_links && on.cosmetic);
+    let mut a = App::new(Spy::default(), Profile::parse("{}"));
+    assert_eq!(a.engine.protection, Some(on));
+    let mut renderer = Renderer::default();
+    let mut canvas = Canvas::new(720, 1600);
+    a.prefs.reduced_motion = true;
+    a.prefs.larger_text = true;
+    a.act(A::Settings);
+    renderer.draw(&mut a, &mut canvas);
+    assert_eq!(a.hits.at(220, 750), A::Shield);
+    a.act(A::Shield);
+    renderer.draw(&mut a, &mut canvas);
+    for (filter, y) in [
+        (Filter::Master, 588),
+        (Filter::Ads, 738),
+        (Filter::Trackers, 876),
+        (Filter::Redirects, 1014),
+        (Filter::CleanLinks, 1152),
+        (Filter::Cosmetic, 1290),
+    ] {
+        let action = A::ToggleProtection(filter);
+        assert_eq!(a.hits.at(620, y), action);
+        if filter == Filter::Master {
+            continue;
+        }
+        a.act(action.clone());
+        let mut expected = on;
+        match filter {
+            Filter::Ads => expected.ads = false,
+            Filter::Trackers => expected.trackers = false,
+            Filter::Redirects => expected.redirects = false,
+            Filter::CleanLinks => expected.clean_links = false,
+            Filter::Cosmetic => expected.cosmetic = false,
+            Filter::Master => unreachable!(),
+        }
+        assert_eq!(a.engine.protection, Some(expected));
+        a.act(action);
+    }
+    a.act(A::ToggleProtection(Filter::Trackers));
+    a.act(A::ToggleProtection(Filter::Master));
+    a.act(A::ToggleProtection(Filter::Ads));
+    let prefs = Profile::parse(&a.prefs.encode());
+    assert_eq!(
+        prefs.protection,
+        Protection {
+            enabled: false,
+            trackers: false,
+            ..on
+        }
+    );
+    let mut reopened = App::new(Spy::default(), prefs);
+    assert_eq!(reopened.engine.protection, Some(a.prefs.protection));
+    reopened.act(A::Shield);
+    reopened.act(A::ToggleProtection(Filter::Master));
+    assert_eq!(
+        reopened.engine.protection,
+        Some(Protection {
+            trackers: false,
+            ..on
+        })
+    );
 }
