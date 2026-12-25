@@ -6,7 +6,7 @@ In a prepared Windows workspace, [Open VioletHue](Open%20VioletHue.cmd) starts t
 
 1. Tap **Explore VioletHue** on the start screen. The four Field Notes pages are bundled, so you can explore them offline.
 2. Follow **Where the tide turns**. Tap **••• → Reader**. Try **Aa** to change the reading style. Tap **×** in the bottom bar to return to the original page at its previous scroll position.
-3. Tap the overlapping squares, then **+**, and enter `violethue://night`. Swipe sideways in the deck to browse the cards. Tap the centered card to open it.
+3. Tap the overlapping squares, then **+**, and enter `violethue://night`. Swipe sideways to browse the cards. Tap a card to expand it into the page. With **Reduce motion** on, the page opens immediately.
 4. Type part of a tab title or a saved address. Suggestions use local tabs and pins. DuckDuckGo Lite is the default for searches. Tap the violet magnifier or the engine name to change it. Opening an address directly skips search.
 5. Use the star to pin a page. Hold a link to copy it or open it in a new tab. Tap the host in the menu for the complete address. **Find** searches the current page.
 

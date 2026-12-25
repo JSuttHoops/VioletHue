@@ -117,6 +117,9 @@ impl Renderer {
         u.c.fill(R(0, 0, W, TOP), PAPER);
         if app.panel == Panel::Deck {
             u.deck(app, &self.wash, &mut self.previews);
+        } else if app.expanding_tab() && u.expand_tab(app, &self.previews) {
+            // Ignore taps until the live page replaces the moving preview.
+            u.hits = Hits::default();
         } else {
             if let Some(tab) = app.tabs.current() {
                 u.page(app, tab);

@@ -794,6 +794,113 @@ fn reduced_motion_is_immediate() {
 }
 
 #[test]
+fn card_expands_from_its_painted_bounds_before_the_page_receives_input() {
+    let mut a = blank();
+    let id = open(&mut a, "one.test");
+    let mut ui = Renderer::default();
+    let mut c = Canvas::new(720, 1600);
+    a.act(A::Deck);
+    a.update(300);
+    ui.draw(&mut a, &mut c);
+    let width = |canvas: &Canvas| {
+        (0..720)
+            .filter(|&x| canvas.get(x, 600) == 0xff445566)
+            .count()
+    };
+    let mut previous = width(&c);
+    assert_eq!(previous, 516);
+    a.down(350, 600, 300);
+    a.up(350, 600, 330);
+    assert_eq!(a.panel, Panel::Page);
+    a.engine.sent.clear();
+    // The committed view can send damage before its preview has finished expanding.
+    a.receive(id, Message::Damage);
+    for elapsed in [50, 100, 150, 210] {
+        a.update(300 + elapsed);
+        assert!(a.dirty);
+        ui.draw(&mut a, &mut c);
+        let current = width(&c);
+        assert!(previous < current && current < 720);
+        previous = current;
+        assert_eq!(a.hits.at(350, 600), A::Idle);
+    }
+    a.down(350, 600, 510);
+    a.up(350, 600, 515);
+    a.pinch(350, 600, 0.2);
+    assert!(a.engine.sent.is_empty());
+    a.update(600);
+    assert!(a.dirty);
+    ui.draw(&mut a, &mut c);
+    assert_eq!(width(&c), 720);
+    assert_eq!(a.hits.at(350, 600), A::Page);
+    assert_eq!(a.hits.at(561, 1510), A::Deck);
+    a.update(620);
+    assert!(!a.dirty);
+}
+
+#[test]
+fn a_sleeping_card_keeps_its_preview_during_one_restore() {
+    let mut a = blank();
+    let first = open(&mut a, "one.test");
+    open(&mut a, "two.test");
+    let mut ui = Renderer::default();
+    let mut c = Canvas::new(720, 1600);
+    a.act(A::Deck);
+    a.update(300);
+    ui.draw(&mut a, &mut c);
+    a.act(A::New);
+    ui.draw(&mut a, &mut c);
+    enter(&mut a, "three.test");
+    assert!(!a.engine.live.contains(&first));
+    a.act(A::Deck);
+    a.center(0);
+    a.update(600);
+    ui.draw(&mut a, &mut c);
+    assert_eq!(loads(&a), 3);
+    a.key(Key::Enter);
+    a.engine.pending_first_paint = true;
+    a.update(745);
+    ui.draw(&mut a, &mut c);
+    assert_eq!(a.tabs.active(), Some(first));
+    assert_eq!(c.get(88, 600), 0xff445566);
+    assert_eq!(loads(&a), 4);
+    assert_eq!(a.engine.live.len(), 2);
+    a.focus_changed(false);
+    ui.draw(&mut a, &mut c);
+    a.focus_changed(true);
+    ui.draw(&mut a, &mut c);
+    assert_ne!(c.get(88, 600), 0xff445566);
+    assert_eq!(loads(&a), 4);
+}
+
+#[test]
+fn tapping_a_visible_neighbor_selects_it_and_respects_reduce_motion() {
+    for reduced in [false, true] {
+        let mut a = blank();
+        let first = open(&mut a, "first.test");
+        open(&mut a, "second.test");
+        a.prefs.reduced_motion = reduced;
+        let mut ui = Renderer::default();
+        let mut c = Canvas::new(720, 1600);
+        a.act(A::Deck);
+        a.update(400);
+        ui.draw(&mut a, &mut c);
+        assert_eq!(a.hits.at(73, 615), A::Center(0));
+        a.down(73, 615, 400);
+        a.up(73, 615, 445);
+        assert_eq!(a.tabs.active(), Some(first));
+        a.update(480);
+        ui.draw(&mut a, &mut c);
+        assert_eq!(a.sheet.moving(a.now), !reduced);
+        assert_eq!(c.get(600, 615) == 0xff445566, reduced);
+        a.low_memory();
+        ui.draw(&mut a, &mut c);
+        assert_eq!(c.get(600, 615), 0xff445566);
+        assert_eq!(a.hits.at(600, 615), A::Page);
+    }
+}
+
+#[test]
 fn controls_and_swipes_follow_rendered_geometry() {
     let mut a = blank();
     let mut ui = Renderer::default();

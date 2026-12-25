@@ -4,7 +4,7 @@ VioletHue is a mobile browser written in Rust for VioletOS. It builds on [Violet
 
 <p align="center">
   <a href="assets/nasa.png"><img src="assets/nasa.png" width="32%" alt="NASA's Astronomy Picture of the Day open in VioletHue"></a>
-  <a href="assets/tabs.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/tabs.png"><img src="assets/tabs.gif" width="32%" alt="Swiping between Rust, NASA and Wikipedia in the tab switcher, then opening Reader"></picture></a>
+  <a href="assets/tabs.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/tabs.png"><img src="assets/tabs.gif" width="32%" alt="Swiping through Rust, NASA and Wikipedia, zooming a tab to full screen, then opening Reader"></picture></a>
   <a href="assets/reader.png"><img src="assets/reader.png" width="32%" alt="Reading Wikipedia's Nebula article with the Ink theme and Source Serif controls"></a>
 </p>
 

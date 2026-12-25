@@ -14,6 +14,8 @@ struct Preview {
 
 #[derive(Default)]
 pub(super) struct Thumbnails {
+    // The three visible cards, including the offscreen part of either neighbor.
+    cards: Vec<(Id, Rect)>,
     live: Vec<Preview>,
     recent: Vec<Preview>,
 }
@@ -23,6 +25,13 @@ impl Thumbnails {
         self.recent.retain(|p| now < p.expires);
     }
     pub fn maintain<E: Engine>(&mut self, app: &mut Browser<E>) {
+        if app.expanding_tab() {
+            // A sleeping tab can start loading while its last preview grows.
+            // Keep just the selected frame, even if a repaint arrives mid-zoom.
+            self.live.retain(|p| Some(p.id) == app.tabs.active());
+            return;
+        }
+        self.cards.clear();
         self.expire(app.now);
         self.live.retain(|p| {
             app.tabs.by_id(p.id).is_some_and(|t| {
@@ -129,6 +138,11 @@ impl Preview {
         for (x, v) in columns.iter_mut().enumerate().take(sx) {
             *v = x * self.width / sx;
         }
+        let right = if c.clip().x1 < W {
+            r.x1.min(c.clip().x1)
+        } else {
+            r.x1
+        };
         for y in r.y0.max(TOP)..r.y1.min(H) {
             let dist = (y - r.y0).min(r.y1 - 1 - y);
             let corner = if dist < radius {
@@ -138,7 +152,7 @@ impl Preview {
                 0
             };
             let start = (r.x0 + corner).max(0);
-            let stop = (r.x1 - corner).min(W);
+            let stop = (right - corner).min(W);
             let ty = (y - r.y0) as usize * height / sy;
             for x in start..stop {
                 let pix = self.pixels[ty * self.width + columns[(x - r.x0) as usize]];
@@ -202,6 +216,70 @@ impl Ui<'_> {
         self.c.circle(x as f32, y as f32, d as f32 / 2., base);
         self.mid(&letter.to_string(), x, y, d, medium(d * 3 / 5, WHITE));
     }
+    fn placeholder(&mut self, tab: &Tab, r: Rect) {
+        let cx = (r.x0 + r.x1) / 2;
+        let cy = (r.y0 + r.y1) / 2;
+        self.badge(Some(tab), tab.url(), &tab.label(), cx, cy - 157, 92);
+        self.mid(&tab.label(), cx, cy - 40, r.width() - 96, medium(35, INK));
+        self.mid(
+            &address::host(tab.url()),
+            cx,
+            cy + 25,
+            r.width() - 90,
+            regular(26, MUTED),
+        );
+        if tab.status == Status::Paused {
+            self.mid("Paused", cx, cy + 99, 253, medium(27, PURPLE));
+        }
+    }
+
+    pub(super) fn expand_tab<E: Engine>(&mut self, a: &Browser<E>, thumbs: &Thumbnails) -> bool {
+        let Some(tab) = a.tabs.current() else {
+            return false;
+        };
+        let Some(index) = thumbs.cards.iter().position(|(id, _)| *id == tab.id) else {
+            return false;
+        };
+        let from = thumbs.cards[index].1;
+        // The next card covers part of this one. Reveal that edge as it grows,
+        // rather than exposing the hidden part of the page on the first frame.
+        let edge = thumbs.cards.get(index + 1).map_or(W, |(_, next)| next.x0);
+        let progress = a.sheet.value(a.now);
+        let t = progress * progress;
+        let lerp = |start: i32, end: i32| start + ((end - start) as f32 * t).round() as i32;
+        let r = R(
+            lerp(from.x0, 0),
+            lerp(from.y0, TOP),
+            lerp(from.x1, W),
+            lerp(from.y1, BOTTOM),
+        );
+        let radius = lerp(44, 0);
+        // Fade the deck, including the row of controls, on the retained canvas.
+        // No second screen buffer or live layout is needed during the zoom.
+        self.c
+            .round_rect_alpha(R(0, TOP, W, H), 0., PAPER, (progress * 2.).min(1.));
+        self.c.set_clip(R(0, TOP, lerp(edge, W), BOTTOM));
+        if !tab.protected_input
+            && let Some(pre) = thumbs
+                .live
+                .iter()
+                .chain(&thumbs.recent)
+                .find(|p| p.id == tab.id)
+        {
+            pre.paint(self.c, r, radius, 0);
+        } else {
+            self.c.round_rect(r, radius as f32, PAPER);
+            self.placeholder(tab, r);
+        }
+        self.c.reset_clip();
+        if t > 0.35 {
+            self.toolbar(a, tab);
+            self.c
+                .round_rect_alpha(R(0, BOTTOM, W, H), 0., PAPER, (1. - t) / 0.65);
+        }
+        true
+    }
+
     pub(super) fn deck<E: Engine>(
         &mut self,
         a: &Browser<E>,
@@ -282,32 +360,9 @@ impl Ui<'_> {
                     self.mid("Paused", cx + 8, cy, 113, medium(25, WHITE));
                 }
             } else {
-                self.badge(
-                    Some(tab),
-                    tab.url(),
-                    &tab.label(),
-                    x + width / 2,
-                    top + 348,
-                    92,
-                );
-                self.mid(
-                    &tab.label(),
-                    x + width / 2,
-                    top + 465,
-                    width - 96,
-                    medium(35, INK),
-                );
-                self.mid(
-                    &address::host(tab.url()),
-                    x + width / 2,
-                    top + 530,
-                    width - 90,
-                    regular(26, MUTED),
-                );
-                if tab.status == Status::Paused {
-                    self.mid("Paused", x + width / 2, top + 604, 253, medium(27, PURPLE));
-                }
+                self.placeholder(tab, r);
             }
+            thumbs.cards.push((tab.id, r));
             self.hit(r, Action::Center(i));
         }
         let close_x = if near + 1 < n {

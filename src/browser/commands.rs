@@ -106,12 +106,15 @@ impl<E: Engine> Browser<E> {
             }
             Deck => self.show_deck(),
             Center(i) => {
-                if i == self.deck {
-                    if let Some(tab) = self.tabs.all.get(i) {
-                        self.switch(tab.id);
+                if let Some(tab) = self.tabs.all.get(i) {
+                    let from_deck = self.panel == Panel::Deck;
+                    self.switch(tab.id);
+                    // A restore may need permission to put another tab to sleep.
+                    // Only animate once the selection has actually succeeded.
+                    if from_deck && self.panel == Panel::Page {
+                        self.sheet =
+                            Glide::between(0., 1., self.now, 300, self.prefs.reduced_motion);
                     }
-                } else {
-                    self.center(i)
                 }
             }
             Pick(id) => self.switch(id),

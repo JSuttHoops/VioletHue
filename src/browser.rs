@@ -316,6 +316,9 @@ impl<E: Engine> Browser<E> {
         self.sheet = Glide::between(0., 1., self.now, duration, self.prefs.reduced_motion);
         self.sync_focus();
     }
+    pub(crate) fn expanding_tab(&self) -> bool {
+        self.panel == Panel::Page && !self.keyboard && self.sheet.moving(self.now)
+    }
     fn changed_prefs(&mut self) {
         self.save = true;
         self.dirty = true;
@@ -392,6 +395,9 @@ impl<E: Engine> Browser<E> {
         }
     }
     pub fn low_memory(&mut self) {
+        if self.expanding_tab() {
+            self.sheet = Glide::fixed(1.);
+        }
         #[cfg(feature = "media")]
         {
             self.player = None;
@@ -651,6 +657,9 @@ impl<E: Engine> Browser<E> {
         #[cfg(feature = "media")]
         if let Some(player) = &self.player {
             return player.delay();
+        }
+        if self.expanding_tab() {
+            return 8;
         }
         let delay =
             if self.sheet.moving(self.now) || self.slide.moving(self.now) || self.velocity != 0. {

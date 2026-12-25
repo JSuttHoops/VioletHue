@@ -7,7 +7,11 @@ impl<E: Engine> Browser<E> {
         if self.player.is_some() {
             return;
         }
-        if !self.focused || self.panel != Panel::Page || !self.viewport().contains(x, y) {
+        if !self.focused
+            || self.panel != Panel::Page
+            || self.expanding_tab()
+            || !self.viewport().contains(x, y)
+        {
             return;
         }
         self.press = None;
