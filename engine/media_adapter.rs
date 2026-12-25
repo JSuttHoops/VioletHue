@@ -46,6 +46,7 @@ pub fn build(manifest: &Path, out: &Path) {
             }
             if kind == 2 && !ptr.is_null()"#,
     );
+    adapt_playback(&mut source);
     fs::write(out.join("video.rs"), source).unwrap();
     if env::var("TARGET").unwrap() != "aarch64-unknown-linux-musl" {
         return;
@@ -62,6 +63,93 @@ pub fn build(manifest: &Path, out: &Path) {
         println!("cargo:rerun-if-changed={}", path.display());
         println!("cargo:rustc-link-lib=static={lib}");
     }
+}
+
+fn adapt_playback(s: &mut String) {
+    hook(s, "gen_id: u32,", "gen_id: u32, due: Instant,");
+    hook(
+        s,
+        "AudioPacket { gen_id: cur_gen,",
+        "AudioPacket { gen_id: cur_gen, due: crate::av_clock::due(&mut clock_anchor, pts_ms, Instant::now()),",
+    );
+    // Keep Ladybird's device lifetime and bounded channel. Replace the unpaced
+    // write loop, including its wait on pause, so old packets never resume.
+    let start = s.find("if pkt.gen_id != a_gen.load(Relaxed)").unwrap();
+    let end = s
+        .find("            }\n            // Explicit drop closes")
+        .unwrap();
+    let writer = s[start..end].to_owned();
+    hook(
+        s,
+        &writer,
+        r#"if let Some(ref mut f) = dev {
+                    let cancelled = || a_stop.load(Relaxed) || a_paused.load(Relaxed)
+                        || pkt.gen_id != a_gen.load(Relaxed);
+                    if crate::av_clock::play(f, &pkt.pcm, pkt.due, cancelled).is_err() {
+                        dev = None;
+                    }
+                }
+"#,
+    );
+    // Snapshot the generation before decoding. Even a pause and resume between
+    // decoder iterations must invalidate old audio without muting new packets.
+    hook(s, "let mut cur_gen = audio_gen.load(Relaxed);", "");
+    hook(
+        s,
+        "let req_seek = seek_target_ms.swap",
+        "let cur_gen = audio_gen.load(Relaxed);\n            let req_seek = seek_target_ms.swap",
+    );
+    let refresh = "                cur_gen = audio_gen.load(Relaxed);\n";
+    assert_eq!(s.matches(refresh).count(), 2, "review SDK audio generation");
+    *s = s.replace(refresh, "");
+    hook(s, "use std::io::Write;", "");
+    hook(
+        s,
+        "let kind = unsafe { ff_next_ex",
+        "let read_started = Instant::now();\n            let kind = unsafe { ff_next_ex",
+    );
+    hook(
+        s,
+        "buffered_ms.store(reader.buffered_fraction_ms(total_dur_ms), Relaxed);",
+        r#"let buffered = reader.buffered_fraction_ms(total_dur_ms);
+            if buffered_ms.load(Relaxed) != buffered {
+                crate::av_clock::after_refill(&mut clock_anchor, read_started.elapsed());
+                buffered_ms.store(buffered, Relaxed);
+            }"#,
+    );
+    // Decode keyframe preroll cheaply, but don't present it or start the clock.
+    hook(
+        s,
+        "let mut seek_floor_ms: i64 = -1;",
+        "let mut seek_floor_ms: i64 = -1;\n        let mut preroll = false;",
+    );
+    hook(
+        s,
+        "if ret >= 0 {\n                    seek_floor_ms = req_seek;",
+        "preroll = ret >= 0 && req_seek > 0;\n                seek_floor_ms = if ret >= 0 { req_seek } else { -1 };\n                if ret >= 0 {",
+    );
+    hook(
+        s,
+        "if seek_floor_ms >= 0 { 1 } else { 0 }",
+        "i32::from(preroll)",
+    );
+    hook(s, "pts_ms + 40 < seek_floor_ms", "pts_ms < seek_floor_ms");
+    hook(s, "pts_ms + 60 < seek_floor_ms", "pts_ms < seek_floor_ms");
+    hook(
+        s,
+        "if seek_floor_ms >= 0 {\n                    seek_floor_ms = -1;\n                    clock_anchor = Some((Instant::now(), pts_ms));",
+        "if seek_floor_ms >= 0 {\n                    seek_floor_ms = -1;",
+    );
+    hook(
+        s,
+        "pts_ms + 120 >= seek_floor_ms {\n                    seek_floor_ms = -1;\n                    clock_anchor = Some((Instant::now(), pts_ms));",
+        "pts_ms.saturating_add(120) >= seek_floor_ms {\n                    preroll = false;",
+    );
+    hook(
+        s,
+        "if stop.load(Relaxed) || seek_target_ms.load(Relaxed) >= 0 {\n                    continue;",
+        "if stop.load(Relaxed) || seek_target_ms.load(Relaxed) >= 0 || (paused.load(Relaxed) && !preview_one_frame) {\n                    continue;",
+    );
 }
 
 pub fn network(s: &mut String) {

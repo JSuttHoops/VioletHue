@@ -135,10 +135,11 @@ impl Player {
         }
     }
     fn play(&mut self) {
-        if self.state.error.is_some() || self.state.ended {
+        if self.state.error.is_some() || (self.state.ended && self.state.duration_ms == 0) {
             self.driver.stop();
             self.driver = VideoPlayer::start(self.source.clone(), self.policy);
         } else {
+            // At EOF Ladybird rewinds the existing decoder and range cache.
             self.driver.toggle_pause();
         }
         self.update();
@@ -169,10 +170,17 @@ impl Player {
         let Some((sx, sy)) = self.touch.take() else {
             return false;
         };
+        if let Some(last) = self.scrub.take() {
+            let target = if (x, y) == (0, 0) {
+                last
+            } else {
+                time_at(x, self.state.duration_ms)
+            };
+            self.driver.seek_ms(target);
+            return false;
+        }
         let (x, y) = if (x, y) == (0, 0) { (sx, sy) } else { (x, y) };
-        if self.scrub.take().is_some() {
-            self.driver.seek_ms(time_at(x, self.state.duration_ms));
-        } else if (x - sx).abs().max((y - sy).abs()) < 48 {
+        if (x - sx).abs().max((y - sy).abs()) < 48 {
             if self.landscape {
                 self.landscape = false;
             } else if y < 236 && x < 156 {

@@ -108,6 +108,12 @@ On a new machine, run the CLI’s emulator setup first. Preparation creates a se
 
 The host checks include the stock browser’s unit tests, source and license checks, the browser controller, real layout and rendering, and tests for the timing harness. The guest script exercises the bundled pages, Reader, search within a page, navigation, tabs and touch gestures. The [performance guide](PERFORMANCE.md) covers the separate benchmark profile and network checks.
 
+### Check audio and video sync
+
+Build the ARM64 app with `.\violet.cmd app build violethue`. With FFmpeg, NumPy and SciPy installed, run `python apps/violethue/tools/av_sync.py`. Repeat with `--sample-rate 44100` to check resampling.
+
+The test plays a generated H.264/AAC clip in a separate emulator profile. It matches the emulator’s speaker output to numbered video frames through pause, resume, skips, scrubbing and replay. It checks for silence while paused and fails if the 95th percentile of the timing error exceeds two frames (80 ms) in any playback step. Results go to `build/av-sync/summary.json` inside the app folder.
+
 ## Visual regression checks
 
 The [fixtures](tests/visual) cover nested lists, empty boxes, generated text, a responsive grid, sticky and fixed controls, SVG and captions. Add a local HTML page and matching expectations in [checks.json](tests/visual/checks.json) for each new rendering pattern. Keep public site names and selectors out of the layout logic.

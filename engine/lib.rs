@@ -78,6 +78,8 @@ pub mod layout {
     include!(concat!(env!("OUT_DIR"), "/layout.rs"));
     include!("placement.rs");
 }
+#[cfg(all(feature = "media", any(test, ladybird_video)))]
+mod av_clock;
 mod rule_key;
 pub mod shield;
 #[cfg(feature = "media")]

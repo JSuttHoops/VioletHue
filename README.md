@@ -2,15 +2,22 @@
 
 # VioletHue
 
-VioletHue is a Rust browser built on [VioletOS Ladybird](https://github.com/Immortal-Protocols/VioletOS/tree/ede6453b139adcd96c446c29d8a8f24e11a552da/apps/open/ladybird). It doesn’t run JavaScript, so pages that rely on scripts may be incomplete.
+VioletHue is a mobile browser written in Rust for VioletOS. It builds on [VioletOS Ladybird](https://github.com/Immortal-Protocols/VioletOS/tree/ede6453b139adcd96c446c29d8a8f24e11a552da/apps/open/ladybird) with better CSS support for mobile pages and a customizable Reader.
 
-Tap **Explore VioletHue** for an offline tour. Open an article and choose **••• → Reader** to change the font, spacing and colors while keeping links and photos. Search defaults to DuckDuckGo Lite. You can switch to Brave Search or enter a SearXNG address in Settings.
+The bottom search bar and overlapping tab cards were inspired by [Arc Search](https://resources.arc.net/hc/en-us/articles/25482329571479-Arc-for-iOS-Android-Arc-Search), which The Browser Company retired in December 2026.
 
-On startup, dots gather into a violet around a globe. **Settings → Reduce motion** skips the animation. **Use flower on Home** adds a monochrome version to the launcher.
+VioletHue uses Ladybird’s Rust HTML parser. To save space and speed up page loads, VioletHue ships without a JavaScript engine. Sites that depend on scripts may show incomplete pages or controls that don’t respond.
 
-Tap **Play video** on a supported embedded video or open an MP4 link. The [native player](GUIDE.md#video) starts on demand and closes when you leave VioletHue.
+Tap **Explore VioletHue** for an offline tour.
 
-Ad blocking is on by default. Open **Settings → Ad blocking** to pause it or adjust ad requests, trackers, redirects, link cleanup and ad spaces. Reload the page after a change. [Filter behavior and limits](GUIDE.md#ad-blocking).
+## Features
+
+- **Mobile layouts.** VioletHue handles common responsive CSS rules, including media queries, flexbox and grid. It also resizes images to fit the screen and displays WebP images and simple SVGs. [CSS support and limits](MOBILE-CSS.md)
+- **Search.** Type part of a title or address to find an open tab or pinned page. Search defaults to DuckDuckGo Lite. You can switch to Brave Search or enter a SearXNG address in Settings.
+- **Reader.** Open an article and choose **••• → Reader** to change the font, spacing and colors while keeping links and photos.
+- **Ad blocking** is on by default. Open **Settings → Ad blocking** to pause it or adjust ad requests, trackers, redirects, link cleanup and ad spaces. Reload the page after a change. [Filter behavior and limits](GUIDE.md#ad-blocking)
+- **Media playback.** The [native player](GUIDE.md#video) plays H.264 video with AAC audio in MP4 and M4V files. Drag the timeline to seek or skip ten seconds in either direction. The player closes when you leave VioletHue.
+- **Appearance.** On startup, dots gather into a violet around a globe. **Settings → Reduce motion** skips the animation. **Use flower on Home** adds a monochrome version to the launcher.
 
 ## Tabs
 
