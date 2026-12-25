@@ -2,6 +2,7 @@
 [CmdletBinding()]
 param(
     [switch] $Arm64,
+    [switch] $Full,
     [switch] $Lint,
     [switch] $Visual,
     [switch] $Chrome,
@@ -23,6 +24,12 @@ function Invoke-VioletHueCheck {
 
 Invoke-VioletHueCheck python -m unittest discover -s (Join-Path $Root "tests") -v
 Invoke-VioletHueCheck cargo test --manifest-path $Manifest --locked --workspace
+if ($Full) {
+    Invoke-VioletHueCheck cargo test --manifest-path $Manifest --locked --features full
+    if ($Lint) {
+        Invoke-VioletHueCheck cargo clippy --manifest-path $Manifest --locked --features full --all-targets --no-deps "--" -D warnings
+    }
+}
 if ($Lint) {
     Invoke-VioletHueCheck cargo fmt --manifest-path $Manifest -p violethue -p engine --check
     Invoke-VioletHueCheck rustfmt --edition 2024 --check (Join-Path $Root "host-sdk/lib.rs")

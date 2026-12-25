@@ -3,7 +3,7 @@ use super::*;
 
 impl<E: Engine> Browser<E> {
     pub fn can_zoom(&self) -> bool {
-        E::CAN_ZOOM
+        E::CAN_ZOOM && (!E::FULL || self.tabs.current().is_some_and(|t| t.script))
     }
     pub(super) fn detach_view(&mut self, id: Id) {
         self.live.remove(&id);
@@ -23,7 +23,17 @@ impl<E: Engine> Browser<E> {
             return;
         };
         t.start(self.now);
-        if !self.engine.create(id, PAGE_H) {
+        let created = if t.script {
+            if let crate::web::ScriptState::Failed(reason) = self.engine.scripts() {
+                t.status = Status::Failed(reason);
+                self.dirty = true;
+                return;
+            }
+            self.engine.create_script(id, PAGE_H)
+        } else {
+            self.engine.create(id, PAGE_H)
+        };
+        if !created {
             t.status = Status::Failed("Couldn’t start this page");
             self.dirty = true;
             return;
@@ -55,6 +65,13 @@ impl<E: Engine> Browser<E> {
         if self.live.is_empty() {
             return true;
         }
+        let wants_script = match &pending {
+            Pending::New(_, script) => *script,
+            Pending::Restore(id, _) | Pending::Traverse(id, _) | Pending::Replace(id, _) => {
+                self.tabs.by_id(*id).is_some_and(|t| t.script)
+            }
+            Pending::Offline(_) => false,
+        };
         let candidate = if self.engine.needs_single_view() {
             // Do not open a document into an already tight pool. Ask before
             // discarding input, even when the protected view is still active.
@@ -71,7 +88,14 @@ impl<E: Engine> Browser<E> {
             }
             protected
         } else {
-            self.tabs.pause_candidate(&self.live, E::LIMIT)
+            // Only one live WebContent document, even when the portable
+            // engine has a spare slot. Keep the normal edited-form prompt.
+            self.tabs
+                .all
+                .iter()
+                .find(|t| wants_script && t.script && self.live.contains(&t.id))
+                .map(|t| t.id)
+                .or_else(|| self.tabs.pause_candidate(&self.live, E::LIMIT))
         };
         if let Some(id) = candidate {
             // A static page without user edits can always be reconstructed
@@ -124,6 +148,15 @@ impl<E: Engine> Browser<E> {
         }
     }
     pub(super) fn open(&mut self, value: &str, new: bool) {
+        let check = E::FULL && address::local(value) == Some("check");
+        let in_script = self.tabs.current().is_some_and(|t| t.script);
+        self.open_mode(
+            value,
+            new || (check && !in_script),
+            check || (!new && in_script),
+        );
+    }
+    pub(super) fn open_mode(&mut self, value: &str, new: bool, script: bool) {
         let Some(url) = address::validated(value) else {
             self.alert("Check this address");
             return;
@@ -144,12 +177,13 @@ impl<E: Engine> Browser<E> {
                 self.alert("Close a tab to open another");
                 return;
             }
-            if !self.require_space(Pending::New(url.clone())) {
+            if !self.require_space(Pending::New(url.clone(), script)) {
                 return;
             }
             let Some(id) = self.tabs.create(url, self.now) else {
                 return;
             };
+            self.tabs.by_id_mut(id).unwrap().script = script;
             self.change(Panel::Page);
             self.open_view(id);
         } else if let Some(id) = self.tabs.active() {

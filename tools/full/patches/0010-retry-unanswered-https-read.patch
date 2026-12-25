@@ -1,0 +1,41 @@
+diff --git a/Services/RequestServer/Request.cpp b/Services/RequestServer/Request.cpp
+--- a/Services/RequestServer/Request.cpp
++++ b/Services/RequestServer/Request.cpp
+@@ -773,3 +773,23 @@
++    // A cold connection can also fail before curl issues the request.
++    // A send failure after even a partial write must not cause a replay.
++    long request_bytes = -1;
++    bool const failed_before_send = result_code == CURLE_SEND_ERROR && m_curl_easy_handle
++        && curl_easy_getinfo(m_curl_easy_handle, CURLINFO_REQUEST_SIZE, &request_bytes) == CURLE_OK
++        && request_bytes == 0;
++    if ((failed_before_send || result_code == CURLE_HTTP2 || result_code == CURLE_HTTP2_STREAM)
++        && m_type == RequestType::Fetch && m_url.scheme() == "https"sv
++        && m_method.is_one_of("GET"sv, "HEAD"sv) && m_request_body.is_empty()
++        && !m_retry_over_http_1_1 && !m_alternative_service.has_value()
++        && !m_status_code.has_value() && m_response_headers->is_empty()
++        && !m_sent_response_headers_to_client && m_bytes_transferred_to_client == 0) {
++        MUST(free_curl_structs());
++        m_retry_over_http_1_1 = true;
++        m_alternative_services_disabled = true;
++        reset_for_retry();
++        transition_to_state(State::RetrieveCookie);
++        return;
++    }
++
+     // Fetch requires unsupported content codings to be treated as identity:
+     // https://fetch.spec.whatwg.org/#handle-content-codings
+     //
+@@ -1521,2 +1541,6 @@
+     set_option(CURLOPT_REDIR_PROTOCOLS_STR, "http,https");
++    if (m_retry_over_http_1_1) {
++        set_option(CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_1_1);
++        set_option(CURLOPT_FRESH_CONNECT, 1L);
++    }
+     set_option(CURLOPT_CONNECTTIMEOUT, s_connect_timeout_seconds);
+diff --git a/Services/RequestServer/Request.h b/Services/RequestServer/Request.h
+--- a/Services/RequestServer/Request.h
++++ b/Services/RequestServer/Request.h
+@@ -390,2 +390,3 @@
+     Optional<Requests::NetworkError> m_network_error;
++    bool m_retry_over_http_1_1 { false };
+     bool m_content_decoding_disabled { false };

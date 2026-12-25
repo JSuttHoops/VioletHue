@@ -4,7 +4,14 @@ use url::Url;
 
 pub const LIMIT: usize = 4096;
 pub const GUIDE: &str = "violethue://guide";
-pub const LOCAL: &[&str] = &["guide", "coast", "tides", "night"];
+pub const LOCAL: &[&str] = &[
+    "guide",
+    "coast",
+    "tides",
+    "night",
+    #[cfg(feature = "full")]
+    "check",
+];
 pub const ASSET_DIR: &str = "file:///violethue/";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]

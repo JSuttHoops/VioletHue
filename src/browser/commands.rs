@@ -100,6 +100,20 @@ impl<E: Engine> Browser<E> {
                     self.cursor_blink = self.now;
                 }
             }
+            ToggleEngine => {
+                if E::FULL
+                    && let Some(tab) = self.tabs.current()
+                    && tab.current().offline.is_none()
+                {
+                    let url = if tab.script && address::local(tab.url()) == Some("check") {
+                        address::GUIDE
+                    } else {
+                        tab.url()
+                    }
+                    .to_owned();
+                    self.open_mode(&url, true, !tab.script);
+                }
+            }
             Menu => {
                 if self.tabs.current().is_some() {
                     self.change(Panel::Menu)
@@ -138,7 +152,7 @@ impl<E: Engine> Browser<E> {
                             self.alert("Offline copy removed");
                         }
                     } else {
-                        self.open(&url, true);
+                        self.open_mode(&url, true, self.tabs.closed_script);
                     }
                 }
             }
@@ -146,7 +160,7 @@ impl<E: Engine> Browser<E> {
             Pins => self.change(Panel::Pins),
             OpenLink => {
                 if let Some(url) = self.link_target.clone() {
-                    self.open(&url, true);
+                    self.open_mode(&url, true, self.tabs.current().is_some_and(|t| t.script));
                 }
             }
             OpenPin(url) => self.open_pin(url),
@@ -278,7 +292,7 @@ impl<E: Engine> Browser<E> {
                     self.pause_view(id);
                 }
                 match self.pending.take() {
-                    Some(Pending::New(url)) => self.open(&url, true),
+                    Some(Pending::New(url, script)) => self.open_mode(&url, true, script),
                     Some(Pending::Offline(url)) => self.open_pin(url),
                     Some(Pending::Restore(id, retry)) => self.select_view(id, retry),
                     Some(Pending::Replace(id, url)) if self.tabs.active() == Some(id) => {

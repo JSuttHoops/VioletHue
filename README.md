@@ -17,11 +17,15 @@ The bottom search bar and overlapping tab cards were inspired by [Arc Search](ht
 
 Tap **Explore VioletHue** for an offline tour.
 
-## Site compatibility
+## JavaScript and site compatibility
 
-VioletHue keeps the browser small and page loads fast by leaving out JavaScript. **JavaScript-heavy sites such as YouTube aren’t supported.** You may see search results or a video page even when playback, sign-in or other controls don’t work. Direct MP4 links can still play in the native player.
+The experimental **Full build** starts [Ladybird](https://github.com/nskpaun/violet-ladybird) in the background after VioletHue draws its first screen. You can search or read in a lightweight tab during startup. VioletOS may ask for network access while the engine starts.
 
-We’re exploring ways to add JavaScript while keeping startup fast and memory use low. [Request support for a site or feature](https://github.com/JSuttHoops/VioletHue/issues/new) or propose an implementation. A public URL and a short description of what you tried help us reproduce the problem.
+Choose **••• → Open with JavaScript** to open the same address in a new tab using LibWeb and LibJS on your device. Look for **JS** beside the address. Try `violethue://check` to test a button and text field offline.
+
+The [standard release](https://github.com/JSuttHoops/VioletHue/releases/latest) and regular tabs keep JavaScript off. Reader, offline articles and VioletHue’s ad filters use this lightweight path. **JavaScript tabs use Ladybird’s own network stack and bypass those filters.** The first script page can take minutes in the Windows emulator. [Full build and tests](JAVASCRIPT.md)
+
+**YouTube and other script-heavy sites remain unsupported.** Playback and sign-in may fail even with JavaScript enabled. Direct MP4 links can still use the native player. [Request support](https://github.com/JSuttHoops/VioletHue/issues/new) with a public URL and the steps you tried.
 
 ## Features
 
@@ -35,7 +39,7 @@ We’re exploring ways to add JavaScript while keeping startup fast and memory u
 
 ## Tabs
 
-You can keep 12 tabs open. At most two keep a live page in memory. If VioletHue detects edits in a form, it asks before putting that tab to sleep.
+You can keep 12 tabs open. At most two keep a live page in memory, including at most one JavaScript tab. If VioletHue detects edits in a form, it asks before putting that tab to sleep.
 
 ```mermaid
 flowchart LR
@@ -51,9 +55,11 @@ flowchart LR
 
 ## Try VioletHue
 
-The [latest release](https://github.com/JSuttHoops/VioletHue/releases/latest) includes the ARM64 app, matching source code, license notices and checksums.
+The [latest lightweight release](https://github.com/JSuttHoops/VioletHue/releases/latest) includes the ARM64 app, matching source code, license notices and checksums.
 
 ### Windows emulator
+
+For the JavaScript bundle, follow the [Full build instructions](JAVASCRIPT.md). The commands below install the lightweight build.
 
 Place the repo at `apps/violethue` in a [prepared Windows workspace](GUIDE.md#build-from-the-windows-workspace). Run these commands from the folder containing `violet.cmd` with Docker running in Linux container mode.
 

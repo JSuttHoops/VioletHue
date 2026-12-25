@@ -14,7 +14,13 @@ resolver = "3"
 
 [features]
 default = ["media"]
+full = []
 media = ["engine/media"]
+
+[[example]]
+name = "libjs"
+path = "tools/full/probe.rs"
+required-features = ["full"]
 
 [dependencies]
 engine = { path = "engine" }

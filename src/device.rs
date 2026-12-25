@@ -76,6 +76,11 @@ fn key(code: u16) -> Option<Key> {
     })
 }
 pub fn run() -> std::io::Result<()> {
+    #[cfg(feature = "full")]
+    // SAFETY: no input, renderer or fetch workers started yet.
+    unsafe {
+        violethue::web::prepare_profile()
+    };
     let engine = Backend::new();
     let mut screen = Screen::open()?;
     let mut canvas = screen.canvas();
@@ -123,6 +128,7 @@ pub fn run() -> std::io::Result<()> {
             screen.show(&canvas, damage);
             clock.get_or_init(Instant::now);
             samples.presented(&app);
+            app.engine.preload();
         }
         samples.observe(&app);
         for e in input.events(app.delay())? {

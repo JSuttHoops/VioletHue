@@ -4,6 +4,8 @@ The [MIT License](LICENSE) covers VioletHue’s original code. Third-party compo
 
 ## Browser and typography
 
+- The optional [Full build](JAVASCRIPT.md) uses [nskpaun’s Violet Ladybird port](https://github.com/nskpaun/violet-ladybird/tree/87027179b20eb77ca7313b6fac64d8f5db18805b) for its ARM64 build, embedding API and bundle tools. [Ladybird](https://github.com/LadybirdBrowser/ladybird/tree/21702e463c62b3d82f1994be8726c43689713f33) provides LibWebView, LibWeb, LibJS and the helper processes. The build fetches these separately. The Rust inventory covers the app’s Cargo dependencies only.
+
 - [VioletOS Ladybird](https://github.com/Immortal-Protocols/VioletOS/tree/f463ad0a553aa2a6525db57d155348500a086d3d/apps/open/ladybird) provides the native Rust browser, networking, style, layout, article extraction and painting. The Violet SDK provides the on-device UI and fonts. See the [VioletOS notice](engine/LICENSE-VioletOS).
 - [Ladybird](https://github.com/LadybirdBrowser/ladybird) provides the Rust HTML parser and AK bindings. See the [Ladybird notice](engine/LICENSE-Ladybird). [Preparation](tools/prepare.py) pins both source trees. VioletHue adaptations live in this repository.
 - [Source Serif 4](https://github.com/adobe-fonts/source-serif) Regular and Semibold are by Adobe. The packaged fonts use the [SIL Open Font License 1.1](fonts/LICENSE.md).

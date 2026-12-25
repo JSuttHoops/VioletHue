@@ -88,6 +88,7 @@ pub enum Action {
     SelectAddress,
     Caret(usize),
     Menu,
+    ToggleEngine,
     Deck,
     Center(usize),
     Pick(Id),
@@ -164,7 +165,7 @@ struct Press {
     repeated: bool,
 }
 enum Pending {
-    New(String),
+    New(String, bool),
     Offline(String),
     Restore(Id, bool),
     Replace(Id, String),
@@ -582,7 +583,9 @@ impl<E: Engine> Browser<E> {
             return;
         }
         let mut inbox = std::mem::take(&mut self.inbox);
+        let before_scripts = self.engine.scripts();
         self.engine.pump(&mut inbox);
+        self.dirty |= before_scripts != self.engine.scripts();
         if !inbox.is_empty() {
             self.last_page_work = now;
         }

@@ -1,0 +1,12 @@
+diff --git a/AK/kmalloc.cpp b/AK/kmalloc.cpp
+--- a/AK/kmalloc.cpp
++++ b/AK/kmalloc.cpp
+@@ -129,4 +129,6 @@
+ static constexpr size_t PARTITION_COUNT = to_underlying(HeapPartition::String) + 1;
+-AK_TLS_INITIAL_EXEC static thread_local constinit mi_heap_t* s_partition_heaps[PARTITION_COUNT] {};
++// A Violet embedder loads AK as part of LibWebView after its first frame.
++// Use normal DSO TLS for this allocation table, as for other late-loaded code.
++static thread_local constinit mi_heap_t* s_partition_heaps[PARTITION_COUNT] {};
+-
++
+ static mi_heap_t* heap_for_partition(HeapPartition partition)

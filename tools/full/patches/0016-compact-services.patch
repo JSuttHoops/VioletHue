@@ -1,0 +1,19 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -145,1 +145,15 @@
++# Apply the same size tradeoff to the service front ends, IPC and
++# navigation glue. All exports stay intact for the embedding shim.
++# Keep rasterization, media, codecs, LibJS and the Rust libraries at
++# their upstream optimization levels.
++if (ENABLE_GUI_TARGETS AND LADYBIRD_HEADLESS_SERVICES_ONLY AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
++    foreach(target IN ITEMS
++            LibWebView LibWebCommon LibIPC LibRequests LibHTTP LibFetch
++            LibURL LibUnicode LibCore
++            RequestServer WebContent WebRTCClient Compositor)
++        target_compile_options(${target} PRIVATE
++            "$<$<COMPILE_LANGUAGE:CXX>:-Os;-ffunction-sections;-fdata-sections>")
++        target_link_options(${target} PRIVATE "LINKER:--gc-sections" "LINKER:--icf=safe")
++    endforeach()
++endif()
+ include(packaging)

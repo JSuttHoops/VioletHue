@@ -1,0 +1,10 @@
+diff --git a/Meta/CMake/vcpkg/overlay-ports/mimalloc/portfile.cmake b/Meta/CMake/vcpkg/overlay-ports/mimalloc/portfile.cmake
+--- a/Meta/CMake/vcpkg/overlay-ports/mimalloc/portfile.cmake
++++ b/Meta/CMake/vcpkg/overlay-ports/mimalloc/portfile.cmake
+@@ -25,3 +25,6 @@
+         -DMI_USE_CXX=ON
++        # The same secure allocator is used by standalone helpers and by
++        # the embedded view. Only the latter loads it after process startup.
++        -DMI_LOCAL_DYNAMIC_TLS=ON
+         -DMI_BUILD_OBJECT=OFF
+         -DMI_BUILD_TESTS=OFF

@@ -1,0 +1,7 @@
+/* LibIPC and the other Ladybird libraries share their own Rust allocator.
+ * A Rust executable exporting std or __rust_alloc can silently override
+ * part of it. VioletHue passes callbacks by pointer and needs no dynamic exports.
+ */
+{
+    local: *;
+};

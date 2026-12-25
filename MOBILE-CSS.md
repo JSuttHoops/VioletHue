@@ -27,7 +27,7 @@ Logical mappings assume horizontal left-to-right layout. Vertical writing, bidir
 3. The renderer places the button in the header flow. Its 38 CSS pixel hit area follows the painted icon through scrolling and pinned layout. The [navigation sheet](src/ui/sheets.rs) displays the destination host with each entry, scrolls independently and closes with Back, Escape or the close control.
 4. A tall fallback list next to a wordmark and a drawer may move simple section links to the front of the sheet. A repeated sticky control for the same drawer can be suppressed. This is a mobile fallback and can differ visually from the scripted site.
 
-Menus that only populate after a script runs, account widgets, arbitrary click handlers and JavaScript transition effects are outside this adapter. The browser does not execute site JavaScript. Links can still lead to pages that require it.
+Menus that only populate after a script runs, account widgets, arbitrary click handlers and JavaScript transition effects are outside this adapter. Lightweight tabs leave JavaScript off. [JavaScript tabs](JAVASCRIPT.md) use Ladybird’s own layout engine. Links can still lead to pages that require it.
 
 ## Public page checks
 

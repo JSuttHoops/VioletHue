@@ -357,6 +357,15 @@ impl Ui<'_> {
                         };
                         let center = (v.y0 + v.y1) / 2;
                         brand::draw(self.c, center, 3.4 + 0.3 * pulse, BLOOM_MS);
+                        if tab.script && app.engine.scripts() == crate::web::ScriptState::Starting {
+                            self.mid(
+                                "Starting Ladybird",
+                                W / 2,
+                                center - 162,
+                                W - 80,
+                                medium(self.size(30), PRIMARY),
+                            );
+                        }
                         if ms >= LONG_LOAD_MS {
                             action = Some(("Stop loading", Action::Reload));
                         }
@@ -441,6 +450,12 @@ impl Ui<'_> {
         if http && !busy {
             self.icon(Icon::Info, 142, y, 36, RED);
         }
+        let left = if tab.script {
+            self.mid("JS", left + 20, y, 48, medium(self.size(22), PRIMARY));
+            left + 48
+        } else {
+            left
+        };
         let host = address::host(tab.url());
         self.host_label(
             &host,

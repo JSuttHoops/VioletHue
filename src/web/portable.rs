@@ -472,6 +472,8 @@ fn pictures(
 }
 
 pub struct Portable {
+    #[cfg(feature = "full")]
+    scripts: super::ladybird::Scripts,
     protection: Protection,
     views: BTreeMap<Id, Document>,
     tx: mpsc::SyncSender<DeliveryTo>,
@@ -493,6 +495,8 @@ impl Portable {
         let (tx, rx) = mpsc::sync_channel(3);
         Self {
             protection: Protection::default(),
+            #[cfg(feature = "full")]
+            scripts: Default::default(),
             views: BTreeMap::new(),
             tx,
             rx,
@@ -673,7 +677,33 @@ impl Engine for Portable {
     fn blocked_count(&self) -> u64 {
         net::blocked_count()
     }
-    const NAME: &'static str = "Violet parser · No JavaScript";
+    #[cfg(feature = "full")]
+    const FULL: bool = true;
+    #[cfg(feature = "full")]
+    fn preload(&mut self) {
+        self.scripts.start();
+    }
+    #[cfg(feature = "full")]
+    fn scripts(&self) -> super::ScriptState {
+        self.scripts.state
+    }
+    #[cfg(feature = "full")]
+    fn create_script(&mut self, id: Id, h: i32) -> bool {
+        self.scripts.open(id, h)
+    }
+    #[cfg(feature = "full")]
+    fn pause(&mut self, id: Id) {
+        if self.scripts.owns(id) {
+            self.scripts.remove(id, true);
+        } else {
+            self.close(id);
+        }
+    }
+    const NAME: &'static str = if Self::FULL {
+        "Violet parser + Ladybird LibJS"
+    } else {
+        "Violet parser · No JavaScript"
+    };
     const LIMIT: usize = 2;
     const OPAQUE_FRAME: bool = true;
     fn needs_single_view(&self) -> bool {
@@ -686,7 +716,7 @@ impl Engine for Portable {
         false
     }
     const CAN_FIND: bool = true;
-    const CAN_ZOOM: bool = false;
+    const CAN_ZOOM: bool = cfg!(feature = "full");
     fn reader_available(&self, id: Id) -> bool {
         self.views.get(&id).is_some_and(|v| v.reader.is_some())
     }
@@ -758,6 +788,11 @@ impl Engine for Portable {
         true
     }
     fn send(&mut self, id: Id, r: Request) {
+        #[cfg(feature = "full")]
+        if self.scripts.owns(id) {
+            self.scripts.send(r);
+            return;
+        }
         let Some(v) = self.views.get_mut(&id) else {
             return;
         };
@@ -906,6 +941,8 @@ impl Engine for Portable {
         }
     }
     fn pump(&mut self, out: &mut Vec<(Id, Message)>) {
+        #[cfg(feature = "full")]
+        self.scripts.pump(out);
         while let Ok(item) = self.rx.try_recv() {
             self.receive(item);
         }
@@ -914,19 +951,31 @@ impl Engine for Portable {
         out.append(&mut self.queue);
     }
     fn close(&mut self, id: Id) {
+        #[cfg(feature = "full")]
+        self.scripts.remove(id, false);
         self.views.remove(&id);
         self.queue.retain(|(key, _)| *key != id);
     }
     fn trim(&mut self) {
+        #[cfg(feature = "full")]
+        self.scripts.trim();
         net::clear_cache();
         for view in self.views.values_mut().filter(|v| !v.visible) {
             view.pictures = images::Window::on_page(&view.url, self.protection);
         }
     }
     fn has_work(&self) -> bool {
+        #[cfg(feature = "full")]
+        if self.scripts.active() {
+            return true;
+        }
         self.views.values().any(|v| v.work != Work::Idle)
     }
     fn paint(&self, id: Id, c: &mut Canvas, r: Rect) -> bool {
+        #[cfg(feature = "full")]
+        if self.scripts.owns(id) {
+            return self.scripts.paint(c, r);
+        }
         let Some(v) = self.views.get(&id) else {
             return false;
         };

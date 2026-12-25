@@ -126,6 +126,7 @@ def assemble(kit):
             "tools/cc.cmd",
             "tools/cc.py",
             "tools/filter_lists.py",
+            "tools/full/probe.rs",
         ],
     )
     sdk = kit / "build/sdk"

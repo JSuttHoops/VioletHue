@@ -1,0 +1,19 @@
+diff --git a/Libraries/LibWebView/Application.cpp b/Libraries/LibWebView/Application.cpp
+--- a/Libraries/LibWebView/Application.cpp
++++ b/Libraries/LibWebView/Application.cpp
+@@ -2089,4 +2089,15 @@
+ Application::CompositorLaunch Application::prepare_platform_features()
+ {
++    // The Violet CPU compositor never uses GPU or Vulkan video features.
++    // Respect the feature resolver for both consumers and avoid starting
++    // another helper only when neither decision depends on a probe.
++    // RequestServer checks its own curl/OpenSSL compatibility independently.
++    if (browser_options().headless_mode == HeadlessMode::Manual
++        && m_web_content_options.force_cpu_painting == ForceCPUPainting::Yes
++        && PlatformFeatureDecisions::decides_without_facts(FeatureProcess::Compositor, m_feature_overrides)
++        && PlatformFeatureDecisions::decides_without_facts(FeatureProcess::VideoDecoderServer, m_feature_overrides)) {
++        reevaluate_platform_features();
++        return CompositorLaunch::Now;
++    }
+     // Test results must not depend on the machine's GPU, and test mode paints on the CPU regardless of what it has.
+     if (m_web_content_options.is_test_mode == IsTestMode::Yes) {

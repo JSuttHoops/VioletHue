@@ -40,6 +40,7 @@ impl Entry {
 
 #[derive(Debug)]
 pub struct Tab {
+    pub script: bool,
     pub id: Id,
     pub recent: u64,
     pub status: Status,
@@ -58,6 +59,7 @@ impl Tab {
         Self {
             id,
             recent: 0,
+            script: false,
             status: Status::Loading(now),
             history: vec![Entry::new(url)],
             at: 0,
@@ -220,6 +222,7 @@ pub struct Tabs {
     serial: Id,
     visits: u64,
     pub closed: Option<(String, u64)>,
+    pub(crate) closed_script: bool,
     pub(crate) closed_offline: Option<u64>,
 }
 impl Tabs {
@@ -269,6 +272,7 @@ impl Tabs {
             return false;
         };
         let closed = self.all.remove(i);
+        self.closed_script = closed.script;
         self.closed_offline = closed.current().offline;
         self.closed = Some((closed.url().to_owned(), now + UNDO_MS));
         if self.active == Some(id) {

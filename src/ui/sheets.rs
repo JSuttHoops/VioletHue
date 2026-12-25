@@ -17,7 +17,32 @@ impl Ui<'_> {
     pub(super) fn menu<E: Engine>(&mut self, a: &Browser<E>) {
         let Some(tab) = a.tabs.current() else { return };
         let top = 1056 + ((1. - a.sheet.value(a.now)) * 255.) as i32;
-        self.surface(top, a.prefs.solid_sheets);
+        if E::FULL && tab.current().offline.is_none() {
+            self.surface(top - 110, a.prefs.solid_sheets);
+            let row = R(25, top - 82, W - 25, top + 8);
+            self.c.round_rect(row, 45., LILAC);
+            let title = if tab.script {
+                "Open in lightweight tab"
+            } else {
+                match a.engine.scripts() {
+                    crate::web::ScriptState::Starting => "Open with JavaScript · Starting",
+                    crate::web::ScriptState::Failed(reason) => reason,
+                    _ => "Open with JavaScript",
+                }
+            };
+            self.mid(
+                title,
+                W / 2,
+                top - 37,
+                W - 92,
+                medium(self.size(28), PRIMARY),
+            );
+            if tab.script || !matches!(a.engine.scripts(), crate::web::ScriptState::Failed(_)) {
+                self.hit(row, Action::ToggleEngine);
+            }
+        } else {
+            self.surface(top, a.prefs.solid_sheets);
+        }
         let y = top + 77;
         self.c.round_rect(R(25, y - 47, W - 25, y + 47), 47., FIELD);
         let color = |ok: bool| if ok { INK } else { FAINT };

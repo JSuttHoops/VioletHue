@@ -36,7 +36,8 @@ impl<E: Engine> Browser<E> {
     }
 
     pub(super) fn pause_view(&mut self, id: Id) {
-        self.discard(id);
+        self.detach_view(id);
+        self.engine.pause(id);
         if let Some(t) = self.tabs.by_id_mut(id) {
             if !matches!(t.status, Status::Stopped | Status::Failed(_)) {
                 t.status = Status::Paused;

@@ -22,6 +22,8 @@ To use SearXNG, choose it and type or paste the HTTPS root or search URL of a tr
 
 ## Ad blocking
 
+These controls apply to lightweight tabs. Ladybird handles JavaScript tabs through its own network stack.
+
 **Settings → Ad blocking** starts with all five protections enabled. Pausing keeps your choices. Changes affect new requests. Reload an open page to rebuild its layout. The session count covers blocked requests, excluding hidden elements.
 
 - **Ad requests** and **Trackers** filter images and styles by host and a few specific paths. Blocked candidates leave room for article photos and styles.
@@ -60,7 +62,7 @@ The app embeds unmodified [Source Serif 4 Regular and Semibold](https://github.c
 
 [The engine adapter](engine/lib.rs) compiles the [VioletOS browser’s](https://github.com/Immortal-Protocols/VioletOS/tree/f463ad0a553aa2a6525db57d155348500a086d3d/apps/open/ladybird) AK strings, URL, raster image and embedded page data modules directly. The [build adapter](engine/build.rs) exposes the stock Reader selection and adds DOM, CSS, image sizing and network hooks to build-time copies of the SDK modules. It leaves the SDK checkout unchanged. The [Ladybird Rust HTML tokenizer and tree builder](https://github.com/LadybirdBrowser/ladybird/tree/c87319cd8b89404aff26d791fb6a2c8007fe1b65/Libraries/LibWeb/HTML/Parser/Rust) come from VioletOS’s own fetch script.
 
-VioletHue implements its own app entry point, touch UI, keyboard, navigation, tab lifetime, preferences and scheduling. It runs in one ARM64 app. It requires neither a modified OS image nor full Hue’s renderer, network and GPU helper executables.
+VioletHue implements its own app entry point, touch UI, keyboard, navigation, tab lifetime, preferences and scheduling. The lightweight build runs as a single ARM64 executable. The [Full build](JAVASCRIPT.md) adds a dynamic loader requirement and Ladybird helper processes. The following limits describe lightweight tabs.
 
 - The browser reads HTTP and HTTPS pages, applies supported CSS, handles links and anchors and decodes nearby images. It can show some article data embedded in scripts without running the scripts.
 - [Stylesheet loading](src/web/portable/sheets.rs) merges inline and linked rules in document order. It considers up to 18 applicable external sheets in groups of three. After the first six it starts another batch only within the first 1.8 seconds. Requests already in flight may finish later. The parser accepts up to 2 MiB of CSS and 8,000 retained rules. A fixed 4 KiB presence index filters selectors that require missing tags, classes or IDs.
@@ -68,7 +70,7 @@ VioletHue implements its own app entry point, touch UI, keyboard, navigation, ta
 - [Taffy](engine/tracks.rs) calculates row flex and grid placement. Only the direct element children of an eligible container go into a temporary tree. Each tree is limited to 128 items and templates to 16 tracks per axis. The browser measures and paints the contents, then repositions the paint and hit rectangles together. Large collections and mixed text fall back to the native flow algorithms. Common fractional, repeated and spanning columns work. Named areas, subgrid and arbitrary line placements are unsupported.
 - [Responsive styles](engine/responsive.rs) use a 360 × 684 CSS pixel viewport. They support common width and height ranges, portrait and touch queries, simple multiplication inside calc(), and fluid min(), max() and clamp() lengths. [Mobile adjustments](src/web/portable/mobile.rs) constrain oversized columns and type, skip inert header buttons and select a nearby width from srcset. These are mobile heuristics. Complex layouts and interactive controls may still differ from a desktop browser.
 - [Image decoding](src/web/portable/codecs.rs) adds static WebP through image-webp and simple SVG through resvg with default features disabled. WebP input is limited to 4 MiB, 2,048 pixels per side and 2,097,152 pixels total. Static SVGs are limited to 96 KiB, with smaller limits for inline shapes. External references, script, animation, filters and SVG text are unsupported. Reader and regular pages both fit decoded images into their reserved rectangles without stretching or changing scroll position.
-- VioletHue does **not execute JavaScript**. Dynamic sites can be incomplete. There is no remote renderer, extension runtime, download manager or account sign-in workflow.
+- Lightweight tabs leave JavaScript off. Dynamic sites can be incomplete. There is no remote renderer, extension runtime, download manager or account sign-in workflow.
 - Text, textarea and search inputs support restricted GET submission to the same HTTPS origin. Password forms and POST submissions are unavailable. This build is for development and reading.
 - Reader uses VioletOS's content selection and clutter filters. The engine adapter exposes the selected DOM nodes so VioletHue can retain article links and images. It accepts up to 512 KiB of input and 12,000 DOM nodes. The extracted view is limited to 96 KiB of markup. Switching views uses the existing page locally.
 

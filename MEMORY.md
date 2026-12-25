@@ -1,5 +1,7 @@
 # VioletHue memory on public pages
 
+These measurements cover the lightweight build. The [Full build](JAVASCRIPT.md) also uses Ladybird helper processes. The app’s main-process counter excludes those helpers, and the bundle size measures storage only.
+
 On 24 December 2026, the ARM64 release used **23.6–26.8 MiB** with one settled page. The largest sample was **34.3 MiB** during 10 tabs · TechCrunch. That is **0.90% of 4 GB** and **11.6% of the emulator’s 297.0 MiB shared application pool**. These public reading workloads were light relative to both numbers. The phone's usable app pool may differ.
 
 The updated executable was **5,503,574 bytes**, up from 5,449,766 bytes. File size is separate from memory in use. Launch used 8.7 MiB in app pages and 8.9 MiB for the display surface. Every total below includes that surface.

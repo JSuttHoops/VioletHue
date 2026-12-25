@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VioletHue — JavaScript check</title>
+<style>
+body{margin:0;padding:34px 24px;background:#f6f4fc;color:#211d29;font:18px/1.5 Arial,sans-serif}
+h1{font:400 40px Georgia,serif;margin:0 0 20px}
+button{display:block;background:#6743d4;border:0;border-radius:28px;padding:16px 24px;color:#fff;font:600 17px Arial,sans-serif}
+form{margin:24px 0}
+label{display:block;font:600 16px/1.5 Arial,sans-serif}
+input{display:block;margin-top:8px;padding:14px 16px;width:100%;box-sizing:border-box;border:1px solid #bcb2e2;border-radius:14px;color:#211d29;background:#fff;font:18px/1.3 Arial,sans-serif}
+input:focus{outline:2px solid #6743d4}
+output{display:block;overflow-wrap:anywhere;margin-top:8px;color:#483e69;font:16px/1.5 Arial,sans-serif}
+a{color:#5235bb}
+</style></head><body>
+<h1>JavaScript check</h1>
+<p id="status">JavaScript has not run.</p>
+<button id="test" type="button">Change the color</button>
+<p>This test runs entirely on your device. A tap turns the background violet and changes the page title.</p>
+<div id="keyboard"></div>
+<p><a href="guide.html">Back to Field Notes</a></p>
+<script>
+const statusLine = document.getElementById("status");
+statusLine.textContent = "Script loaded. Tap the button.";
+let count = 0;
+document.getElementById("test").addEventListener("click", () => {
+  count += 1;
+  document.body.style.backgroundColor = count % 2 ? "#decaff" : "#f6f4fc";
+  document.title = "Violet " + count;
+  statusLine.textContent = "JavaScript ran " + count + (count === 1 ? " time." : " times.");
+});
+
+const form = document.createElement("form");
+const label = document.createElement("label");
+const field = document.createElement("input");
+const result = document.createElement("output");
+field.type = "text";
+field.autocomplete = "off";
+field.placeholder = "Type a word and press Enter";
+label.textContent = "Try the keyboard";
+label.appendChild(field);
+result.textContent = "Your text stays on this page.";
+form.appendChild(label);
+form.appendChild(result);
+form.addEventListener("submit", (event) => {
+  event.preventDefault();
+  if (!field.value) return;
+  field.style.backgroundColor = "#d7f5e4";
+  result.textContent = "Received “" + field.value + "”.";
+  field.blur();
+});
+field.addEventListener("input", () => {
+  field.style.backgroundColor = field.value ? "#ebe4ff" : "#ffffff";
+  result.textContent = field.value ? "Press Enter to finish." : "Your text stays on this page.";
+});
+document.getElementById("keyboard").appendChild(form);
+</script></body></html>

@@ -1,0 +1,23 @@
+diff --git a/scripts/build-ladybird.sh b/scripts/build-ladybird.sh
+--- a/scripts/build-ladybird.sh
++++ b/scripts/build-ladybird.sh
+@@ -156,3 +156,7 @@
+     for f in "$BUILD_DIR"/lib/lib*.so; do stage_lib "$f"; done
++    # WebGL uses dlopen on first use. Its libraries still ship with VioletHue.
++    stage_lib "$VCPKG_LIB/liblibEGL_angle.so"
++    stage_lib "$VCPKG_LIB/liblibGLESv2_angle.so"
++
+     # LibMediaCodecs dlopen()s FFmpeg by SONAME rather than linking it.
+     for f in "$VCPKG_LIB"/libavcodec-ladybird.so "$VCPKG_LIB"/libavutil-ladybird.so "$VCPKG_LIB"/libswresample-ladybird.so; do
+@@ -195,6 +199,9 @@
+         # file and broke ICU's common data (U_INVALID_FORMAT_ERROR), so every lang= attribute crashed WebContent.
+-        if readelf -dW "$scratch/elf" 2>/dev/null | grep -q '(NEEDED)' &&
+-            [ "$(patchelf --print-rpath "$scratch/elf")" != '$ORIGIN/../lib' ]; then
++        # Do not move .dynstr again for vcpkg libraries that already use
++        # the correct relative search path for the bundle's lib directory.
++        rp=$(patchelf --print-rpath "$scratch/elf")
++        if readelf -dW "$scratch/elf" 2>/dev/null | grep -q '(NEEDED)' &&
++            [[ "$rp" != '$ORIGIN/../lib' && ! ("$f" == "$STAGE"/lib/* && "$rp" == '$ORIGIN') ]]; then
+             patchelf --set-rpath '$ORIGIN/../lib' "$scratch/elf"
+         fi
+         cmp -s "$scratch/elf" "$f" || cat "$scratch/elf" > "$f"

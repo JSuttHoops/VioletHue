@@ -1,0 +1,15 @@
+diff --git a/Libraries/LibWebView/Application.cpp b/Libraries/LibWebView/Application.cpp
+--- a/Libraries/LibWebView/Application.cpp
++++ b/Libraries/LibWebView/Application.cpp
+@@ -1779,5 +1779,11 @@
+ void Application::launch_spare_web_content_process()
+ {
++    // A spare renderer faults in the same pages as the first real one and
++    // competes for the small VioletOS app pool. Manual LibWebView embeds
++    // start a renderer only when they actually open a page.
++    if (browser_options().headless_mode == HeadlessMode::Manual)
++        return;
++
+     // Spare WebContent processes inherit the active WebDriver endpoint, but they are not part of the
+     // session and can race browser shutdown while bootstrapping.
+     if (browser_options().webdriver_browser_endpoint.has_value())

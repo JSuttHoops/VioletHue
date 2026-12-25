@@ -3,7 +3,27 @@
 use crate::tabs::Id;
 use engine::violet::{Canvas, Rect};
 
+#[cfg(feature = "full")]
+mod frame;
+#[cfg(feature = "full")]
+mod ladybird;
 mod portable;
+
+#[derive(Default, Debug, Copy, Clone, PartialEq, Eq)]
+pub enum ScriptState {
+    #[default]
+    Off,
+    Starting,
+    Ready,
+    Failed(&'static str),
+}
+
+#[cfg(all(feature = "full", violet_guest))]
+/// # Safety
+/// Invoke once before creating any threads, including input and network workers.
+pub unsafe fn prepare_profile() {
+    unsafe { ladybird::Ladybird::prepare() };
+}
 pub use portable::Portable as Backend;
 #[cfg(not(violet_guest))]
 pub use portable::{fixture_layout, fixture_pictures};
@@ -54,6 +74,17 @@ pub trait Engine {
     const LIMIT: usize;
     const CAN_FIND: bool;
     const CAN_ZOOM: bool;
+    const FULL: bool = false;
+    fn preload(&mut self) {}
+    fn scripts(&self) -> ScriptState {
+        ScriptState::Off
+    }
+    fn create_script(&mut self, _id: Id, _h: i32) -> bool {
+        false
+    }
+    fn pause(&mut self, id: Id) {
+        self.close(id);
+    }
     fn set_protection(&mut self, _policy: engine::shield::Protection) {}
     fn blocked_count(&self) -> u64 {
         0

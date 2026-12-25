@@ -1,0 +1,15 @@
+diff --git a/Libraries/LibWeb/CMakeLists.txt b/Libraries/LibWeb/CMakeLists.txt
+--- a/Libraries/LibWeb/CMakeLists.txt
++++ b/Libraries/LibWeb/CMakeLists.txt
+@@ -920,3 +920,11 @@
+ ladybird_lib(LibWeb web EXPLICIT_SYMBOL_EXPORT)
++# The mobile bundle faults in and checks a full 64 KiB for each cold
++# range. Favor smaller generated bindings and C++ DOM code. Leave the JS
++# runtime, JS objects, image codecs, compositing and Skia at their original
++# optimization levels. The linker preserves address-sensitive functions.
++if (LADYBIRD_HEADLESS_SERVICES_ONLY AND CMAKE_CXX_COMPILER_ID MATCHES "Clang")
++    target_compile_options(LibWeb PRIVATE -Os -ffunction-sections -fdata-sections)
++    target_link_options(LibWeb PRIVATE "LINKER:--gc-sections" "LINKER:--icf=safe")
++endif()
+ # LibJS's C++ API is part of this library, over the Rust runtime that the library's crate builds below
+ # (Libraries/LibJS/CMakeLists.txt). The API's objects export JS_API, and so does the library's own code that includes

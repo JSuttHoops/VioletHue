@@ -1,0 +1,101 @@
+diff --git a/Services/Compositor/CMakeLists.txt b/Services/Compositor/CMakeLists.txt
+--- a/Services/Compositor/CMakeLists.txt
++++ b/Services/Compositor/CMakeLists.txt
+@@ -61,3 +61,6 @@
+ target_link_libraries(Compositor PRIVATE compositorservice LibCore LibGfx LibMain LibPlatformFeatures LibSandbox)
++# Keep ANGLE's include paths and build ordering. Calls in OpenGLContext
++# are resolved through the bundled EGL library on first use.
++target_link_options(Compositor PRIVATE "LINKER:--as-needed")
+ # ANGLE must precede Skia so macOS GLES symbols bind to ANGLE rather than the
+ # OpenGL framework pulled in by Skia.
+diff --git a/Services/Compositor/OpenGLContext.cpp b/Services/Compositor/OpenGLContext.cpp
+--- a/Services/Compositor/OpenGLContext.cpp
++++ b/Services/Compositor/OpenGLContext.cpp
+@@ -50,6 +50,70 @@
+ #    define ENABLE_WEBGL 1
+ #endif
+-
+-namespace Compositor {
+-
++
++#include <dlfcn.h>
++
++namespace Compositor {
++
++// A normal CPU-rendered document needs no GL implementation. Keep the
++// pinned ANGLE pair in the app, but load it only on actual WebGL use.
++// The declarations use the vendor prototypes including calling convention.
++#define HUE_GL_FUNCTIONS(F) \
++    F(eglChooseConfig) \
++    F(eglCreateContext) \
++    F(eglDestroyContext) \
++    F(eglDestroySurface) \
++    F(eglGetCurrentContext) \
++    F(eglGetPlatformDisplay) \
++    F(eglGetProcAddress) \
++    F(eglInitialize) \
++    F(eglMakeCurrent) \
++    F(glBindBuffer) \
++    F(glBindFramebuffer) \
++    F(glBindRenderbuffer) \
++    F(glBindTexture) \
++    F(glCheckFramebufferStatus) \
++    F(glCopySubTextureCHROMIUM) \
++    F(glDeleteFramebuffers) \
++    F(glDeleteRenderbuffers) \
++    F(glDeleteTextures) \
++    F(glFinish) \
++    F(glFramebufferRenderbuffer) \
++    F(glFramebufferTexture2D) \
++    F(glGenFramebuffers) \
++    F(glGenRenderbuffers) \
++    F(glGenTextures) \
++    F(glGetIntegerv) \
++    F(glGetString) \
++    F(glPixelStorei) \
++    F(glReadBuffer) \
++    F(glReadPixelsRobustANGLE) \
++    F(glRenderbufferStorage) \
++    F(glTexImage2D) \
++    F(glTexParameteri) \
++    F(glViewport)
++
++#define HUE_DECLARE(name) static decltype(&::name) name;
++HUE_GL_FUNCTIONS(HUE_DECLARE)
++#undef HUE_DECLARE
++
++static bool load_angle()
++{
++    // The EGL handle also resolves its direct GLESv2 dependency. Both stay
++    // loaded until exit, including while the Rust compositor owns pointers.
++    static bool const loaded = [] {
++        auto* egl = dlopen("liblibEGL_angle.so", RTLD_NOW | RTLD_LOCAL);
++        if (!egl)
++            return false;
++#define HUE_RESOLVE(name)                                                    \
++    name = reinterpret_cast<decltype(name)>(dlsym(egl, #name));               \
++    if (!name)                                                               \
++        return false;
++        HUE_GL_FUNCTIONS(HUE_RESOLVE)
++#undef HUE_RESOLVE
++        return true;
++    }();
++    return loaded;
++}
++#undef HUE_GL_FUNCTIONS
++
+ using namespace Compositing::WebGL;
+@@ -231,4 +295,6 @@
+ void const* OpenGLContext::address_of_function([[maybe_unused]] char const* name)
+ {
+ #ifdef ENABLE_WEBGL
++    if (!load_angle())
++        return nullptr;
+     return reinterpret_cast<void const*>(eglGetProcAddress(name));
+@@ -240,4 +306,6 @@
+ OwnPtr<OpenGLContext> OpenGLContext::create(RefPtr<Gfx::SkiaBackendContext> skia_backend_context, WebGLVersion webgl_version, [[maybe_unused]] DrawingBufferOptions drawing_buffer_options)
+ {
+ #ifdef ENABLE_WEBGL
++    if (!load_angle())
++        return {};
+ #    ifdef ENABLE_WEBGL_CPU_PAINTING_SURFACE

@@ -77,6 +77,25 @@ def main():
     verify(SDK, REVISION)
     if not (SDK / "targets/moto-g-pure/credential.rs").is_file():
         git("sparse-checkout", "add", "targets/moto-g-pure")
+    if "--full" in sys.argv:
+        if not (SDK / "runtime/open/bundle.rs").is_file():
+            git("sparse-checkout", "add", "runtime/open")
+        port = HERE / "build/port"
+        remote = "https://github.com/nskpaun/violet-ladybird.git"
+        revision = "87027179b20eb77ca7313b6fac64d8f5db18805b"
+        if not (port / ".git").is_dir():
+            run("git", "init", "-q", port)
+            run("git", "-C", port, "remote", "add", "origin", remote)
+        if subprocess.run(
+            ["git", "-C", port, "rev-parse", "--quiet", "--verify", "HEAD"],
+            stdout=subprocess.DEVNULL,
+            check=False,
+        ).returncode:
+            run("git", "-C", port, "fetch", "--depth", "1", remote, revision)
+            run("git", "-C", port, "checkout", "--detach", revision)
+        verify(port, revision)
+        if subprocess.check_output(["git", "-C", port, "status", "--porcelain"]):
+            raise SystemExit("Expected a clean Ladybird port checkout")
     parser = SDK / "build/ladybird"
     if (parser / ".git").exists():
         verify(parser, PARSER)

@@ -1,5 +1,13 @@
 # VioletHue performance
 
+## JavaScript preload
+
+In a cold Windows QEMU run on VioletOS `f463ad0a553a`, the lightweight Field Notes guide rendered while the worker was starting. The first local JavaScript page appeared between 160 and 180 seconds after launch, sampled every 20 seconds. This includes manual input, time spent in the permission prompt and the initial page load. The button changed the page color, a link opened Field Notes and Back returned to the test. This was a development build before the final shutdown and history fixes.
+
+The final local Full bundle measured **231.1 MiB** (242,352,128 bytes). The offline [ARM64 test](tools/full/probe.rs) in Docker measured 56 ms to draw the first screen, 195 ms to the lightweight guide, 1.85 s to the first LibWeb page and 2.22 s to the script test page. All times run from the same test clock after client construction. They exclude OS launch and network time. Docker reported an unavailable shared font catalog. The test still passed color changes, text input, form submission, history and engine switching. Neither environment measures handset performance.
+
+## Lightweight build
+
 See [ARM64 memory measurements](MEMORY.md) for the separate twelve-tab stress test.
 
 ## Pin storage on VioletOS main
@@ -77,7 +85,7 @@ In two separate runs per browser, the guest logged an OS freeze during 21 second
 
 The earlier 8 min 38 s figure was a 518.385-second first navigation using full multiprocess Ladybird in Hue’s custom ARM64 guest. The server saw the first request at 451.143 seconds. Most of that wait occurred before the server had any page to send. That experiment used a different image and an NVMe-backed guest profile.
 
-VioletHue uses the small native VioletOS path in a single executable. It reuses UI fonts for compatible text and starts parsing on demand. Full Hue’s dynamic engine and helper processes are absent. The timings measure the result of the whole implementation. They cannot isolate the contribution of each change or predict a physical handset’s speed. JavaScript-heavy sites have different compatibility requirements.
+The lightweight build uses the small native VioletOS path in a single executable. It reuses UI fonts for compatible text and starts parsing on demand. Full Hue’s dynamic engine and helper processes are absent. The timings measure the result of the whole implementation. They cannot isolate the contribution of each change or predict a physical handset’s speed. JavaScript-heavy sites have different compatibility requirements.
 
 ## Reproduce
 
