@@ -17,15 +17,26 @@ pub mod emoji;
 #[path = "../build/sdk/apps/lib/violet/src/http.rs"]
 pub mod http;
 pub mod text {
+    // family_named loads each face on first use. The decoded bytes can
+    // be released as soon as fontdue has parsed the original outlines.
+    macro_rules! packed_font {
+        ($name:literal) => {{
+            let packed = include_bytes!(concat!(env!("OUT_DIR"), "/", $name, ".deflate"));
+            std::borrow::Cow::Owned(
+                miniz_oxide::inflate::decompress_to_vec(packed).expect("embedded font"),
+            )
+        }};
+    }
+
     include!(concat!(env!("OUT_DIR"), "/text.rs"));
 
     impl Fonts {
         pub fn source_serif() -> Self {
             let regular = family_named("SourceSerif4-Regular", || {
-                std::borrow::Cow::Borrowed(include_bytes!("../fonts/SourceSerif4-Regular.ttf"))
+                packed_font!("SourceSerif4-Regular.ttf")
             });
             let bold = family_named("SourceSerif4-Semibold", || {
-                std::borrow::Cow::Borrowed(include_bytes!("../fonts/SourceSerif4-Semibold.ttf"))
+                packed_font!("SourceSerif4-Semibold.ttf")
             });
             Self {
                 regular,

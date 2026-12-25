@@ -8,6 +8,9 @@ publish = false
 name = "violet"
 path = "lib.rs"
 
+[build-dependencies]
+miniz_oxide = "0.8"
+
 [dependencies]
 fontdue = "0.9"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

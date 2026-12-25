@@ -23,7 +23,7 @@ chmod +x /tmp/armcc
     --extra-cflags="-fno-sanitize=all -ffunction-sections -fdata-sections" \
     || { tail -50 ffbuild/config.log; exit 1; }
 make -j8 install-libs install-headers
-/tmp/armcc -O3 -fPIC -fno-sanitize=all -D_GNU_SOURCE -I/tmp/out/include -c /media/ffshim.c -o /tmp/ffshim.o
+/tmp/armcc -O3 -fPIC -ffunction-sections -fdata-sections -fno-sanitize=all -D_GNU_SOURCE -I/tmp/out/include -c /media/ffshim.c -o /tmp/ffshim.o
 zig ar rcs /tmp/out/lib/libffshim.a /tmp/ffshim.o
 cp /tmp/out/lib/*.a /media/
 cp COPYING.LGPLv2.1 /media/
