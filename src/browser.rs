@@ -512,6 +512,15 @@ impl<E: Engine> Browser<E> {
             Message::Error(msg) => {
                 t.status = Status::Failed(msg);
                 t.revision += 1;
+                if t.script {
+                    // Headless Ladybird can immediately restore a crashed page.
+                    // Retire its reply channel before a late Started event can
+                    // undo the error and reload the same memory-heavy document.
+                    t.history_flags = None;
+                    t.find = None;
+                    t.protected_input = false;
+                    self.discard(id);
+                }
                 if active {
                     self.keyboard = false;
                     self.sync_focus();

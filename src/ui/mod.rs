@@ -400,7 +400,21 @@ impl Ui<'_> {
                 );
             }
             if let Some((label, act)) = action {
+                let offer_lightweight = E::FULL
+                    && tab.script
+                    && act == Action::Reload
+                    && !tab.protected_input
+                    && tab.current().offline.is_none();
                 self.pill(R(206, cy + 75, 514, cy + 171), label, LILAC, PURPLE, act);
+                if offer_lightweight {
+                    self.pill(
+                        R(126, cy + 193, 594, cy + 289),
+                        "Use lightweight mode",
+                        PAPER,
+                        PRIMARY,
+                        Action::ToggleEngine,
+                    );
+                }
             }
         } else {
             self.hit(v, Action::Page);
