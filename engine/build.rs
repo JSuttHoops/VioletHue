@@ -12,6 +12,7 @@ use std::fmt::Write;
 use std::fs;
 use std::path::PathBuf;
 mod adapt;
+mod media_adapter;
 mod net_adapter;
 mod rule_key;
 
@@ -56,6 +57,7 @@ fn main() {
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap());
     let out_dir = PathBuf::from(env::var("OUT_DIR").unwrap());
     net_adapter::build(&manifest, &out_dir, adapted("net"));
+    media_adapter::build(&manifest, &out_dir);
 
     fs::write(out_dir.join("dom.rs"), adapted("dom")).unwrap();
     let mut css = adapted("style");

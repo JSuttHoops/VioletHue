@@ -13,3 +13,4 @@ LICENSE* text eol=lf
 *.toml text eol=lf
 *.cmd text eol=crlf
 *.csv text eol=lf
+*.sh text eol=lf

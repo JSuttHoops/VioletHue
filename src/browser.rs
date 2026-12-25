@@ -170,6 +170,8 @@ enum Pending {
 }
 
 pub struct Browser<E: Engine> {
+    #[cfg(feature = "media")]
+    pub(crate) player: Option<crate::media::Player>,
     pub tabs: Tabs,
     pub engine: E,
     pub prefs: Profile,
@@ -258,6 +260,8 @@ impl<E: Engine> Browser<E> {
             saved_editor: None,
             pending: None,
             inspecting: None,
+            #[cfg(feature = "media")]
+            player: None,
             live: HashSet::new(),
             press: None,
             focus: None,
@@ -364,6 +368,10 @@ impl<E: Engine> Browser<E> {
     pub fn focus_changed(&mut self, on: bool) {
         self.focused = on;
         if !on {
+            #[cfg(feature = "media")]
+            {
+                self.player = None;
+            }
             self.keyboard = false;
             self.clipboard = None;
             self.saved_editor = None;
@@ -384,6 +392,10 @@ impl<E: Engine> Browser<E> {
         }
     }
     pub fn low_memory(&mut self) {
+        #[cfg(feature = "media")]
+        {
+            self.player = None;
+        }
         self.invalidate_previews = true;
         self.sleep_inactive(true);
         self.engine.trim();
@@ -516,6 +528,12 @@ impl<E: Engine> Browser<E> {
         if !self.focused {
             return;
         }
+        #[cfg(feature = "media")]
+        if let Some(player) = self.player.as_mut() {
+            self.dirty |= player.update();
+            self.sleep_inactive(false);
+            return;
+        }
         let mut inbox = std::mem::take(&mut self.inbox);
         self.engine.pump(&mut inbox);
         if !inbox.is_empty() {
@@ -629,6 +647,10 @@ impl<E: Engine> Browser<E> {
     pub fn delay(&self) -> u64 {
         if !self.focused {
             return 400;
+        }
+        #[cfg(feature = "media")]
+        if let Some(player) = &self.player {
+            return player.delay();
         }
         let delay =
             if self.sheet.moving(self.now) || self.slide.moving(self.now) || self.velocity != 0. {

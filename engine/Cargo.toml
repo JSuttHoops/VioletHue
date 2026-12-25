@@ -7,6 +7,9 @@ publish = false
 [lib]
 path = "lib.rs"
 
+[features]
+media = []
+
 [dependencies]
 serde = { version = "1", features = ["derive"] }
 taffy = { version = "0.7.7", default-features = false, features = ["std", "taffy_tree", "grid", "flexbox"] }

@@ -60,13 +60,19 @@ VioletHue implements its own app entry point, touch UI, keyboard, navigation, ta
 - [Taffy](engine/tracks.rs) calculates row flex and grid placement. Only the direct element children of an eligible container go into a temporary tree. Each tree is limited to 128 items and templates to 16 tracks per axis. The browser measures and paints the contents, then repositions the paint and hit rectangles together. Large collections and mixed text fall back to the native flow algorithms. Common fractional, repeated and spanning columns work. Named areas, subgrid and arbitrary line placements are unsupported.
 - [Responsive styles](engine/responsive.rs) use a 360 × 684 CSS pixel viewport. They support common width and height ranges, portrait and touch queries, simple multiplication inside calc(), and fluid min(), max() and clamp() lengths. [Mobile adjustments](src/web/portable/mobile.rs) constrain oversized columns and type, skip inert header buttons and select a nearby width from srcset. These are mobile heuristics. Complex layouts and interactive controls may still differ from a desktop browser.
 - [Image decoding](src/web/portable/codecs.rs) adds static WebP through image-webp and simple SVG through resvg with default features disabled. WebP input is limited to 4 MiB, 2,048 pixels per side and 2,097,152 pixels total. Static SVGs are limited to 96 KiB, with smaller limits for inline shapes. External references, script, animation, filters and SVG text are unsupported. Reader and regular pages both fit decoded images into their reserved rectangles without stretching or changing scroll position.
-- The local path does **not execute JavaScript**. Dynamic sites can be incomplete. There is no VioletGlass remote renderer, extension runtime, full media player, download manager or account sign-in workflow.
+- VioletHue does **not execute JavaScript**. Dynamic sites can be incomplete. There is no remote renderer, extension runtime, download manager or account sign-in workflow.
 - Text, textarea and search inputs support restricted GET submission to the same HTTPS origin. Password forms and POST submissions are unavailable. This build is for development and reading.
 - Reader uses VioletOS's content selection and clutter filters. The engine adapter exposes the selected DOM nodes so VioletHue can retain article links and images. It accepts up to 512 KiB of input and 12,000 DOM nodes. The extracted view is limited to 96 KiB of markup. Switching views uses the existing page locally.
 
 ### Site navigation and mobile styles
 
 The [coverage notes](MOBILE-CSS.md) describe the supported CSS subset and its limits. A menu button can open a native sheet when the site includes a usable navigation list in the HTML. Tap a destination to open it in the current tab. Close the sheet to return to the same scroll position. Script-created menu contents remain unavailable.
+
+## Video
+
+Tap **Play video** or open a direct MP4 or M4V link. The player uses VioletOS Ladybird’s HTTP range reader and supports H.264 video with optional AAC audio. Use the center control to pause or replay, drag the timeline to seek, or skip ten seconds in either direction. Tap the top right icon for landscape, tap the picture to return, then close to resume reading. Leaving the app or a low-memory notification releases the player.
+
+The decoder accepts 8-bit 4:2:0 video up to 983,040 source pixels, including 720p. Playback depends on the server and codec. There is no autoplay, DRM or adaptive streaming. YouTube Lite can display results and watch pages, but playback can fail when YouTube requests sign-in.
 
 ## Keeping memory down
 
@@ -80,11 +86,11 @@ A sleeping tab keeps its title, address, navigation record and offsets. The [dec
 
 ## Build from the Windows workspace
 
-Put this repository in `apps/violethue` and run PowerShell from the directory that contains `violet.cmd`. The project needs Python 3.12 or later, Pillow, Git, the VioletOS development CLI, Rust 1.98 with its ARM64 musl target and the normal Windows Rust build prerequisites. The lint checks also use Ruff, rustfmt and Clippy.
+Put this repository in `apps/violethue` and run PowerShell from the directory that contains `violet.cmd`. The project needs Python 3.12 or later, Pillow, Git, the VioletOS development CLI, Rust 1.98 with its ARM64 musl target and the normal Windows Rust build prerequisites. The lint checks also use Ruff, rustfmt and Clippy. The default ARM64 build needs Docker with Linux containers to prepare the media libraries once. The media build script checks both downloads and runs the compiler in a container with networking disabled. Repeat preparation if the SDK or media build changes. Use `cargo test --manifest-path apps/violethue/Cargo.toml --no-default-features` to test the browser without the player.
 
 ```powershell
 .\violet.cmd doctor
-python apps/violethue/tools/prepare.py
+python apps/violethue/tools/prepare.py --media
 .\violet.cmd emulator start
 .\violet.cmd app dev violethue
 .\violet.cmd emulator view

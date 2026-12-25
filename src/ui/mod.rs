@@ -4,6 +4,8 @@ mod background;
 mod brand;
 mod deck;
 mod keyboard;
+#[cfg(feature = "media")]
+mod player;
 mod reading;
 mod sheets;
 mod symbol;
@@ -95,6 +97,13 @@ impl Renderer {
             list_max: 0,
             caret: &mut self.caret,
         };
+        #[cfg(feature = "media")]
+        if let Some(player) = &app.player {
+            u.player(player);
+            app.hits = Hits::default();
+            app.dirty = false;
+            return R(0, 0, W, H);
+        }
         if repaint == Repaint::Toolbar
             && app.panel == Panel::Page
             && let Some(tab) = app.tabs.current()

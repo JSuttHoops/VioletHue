@@ -77,6 +77,17 @@ impl<E: Engine> Browser<E> {
             self.alert("Check this address");
             return;
         };
+        #[cfg(feature = "media")]
+        if let Some(player) = crate::media::Player::open(&url, self.prefs.protection) {
+            self.change(Panel::Page);
+            self.velocity = 0.;
+            self.press = None;
+            self.keyboard = false;
+            self.opening = false;
+            self.player = Some(player);
+            self.dirty = true;
+            return;
+        }
         if new || self.tabs.active().is_none() {
             if self.tabs.all.len() >= TAB_LIMIT {
                 self.alert("Close a tab to open another");

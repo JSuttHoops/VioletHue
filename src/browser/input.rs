@@ -3,6 +3,10 @@ use super::*;
 
 impl<E: Engine> Browser<E> {
     pub fn pinch(&mut self, x: i32, y: i32, delta: f64) {
+        #[cfg(feature = "media")]
+        if self.player.is_some() {
+            return;
+        }
         if !self.focused || self.panel != Panel::Page || !self.viewport().contains(x, y) {
             return;
         }
@@ -15,6 +19,14 @@ impl<E: Engine> Browser<E> {
     }
     pub fn key(&mut self, k: Key) {
         if !self.focused {
+            return;
+        }
+        #[cfg(feature = "media")]
+        if let Some(player) = self.player.as_mut() {
+            if player.key(k) {
+                self.player = None;
+            }
+            self.dirty = true;
             return;
         }
         if k == Key::Escape {
@@ -114,6 +126,12 @@ impl<E: Engine> Browser<E> {
         if !self.focused || y < TOP {
             return;
         }
+        #[cfg(feature = "media")]
+        if let Some(player) = self.player.as_mut() {
+            player.down(x, y);
+            self.dirty = true;
+            return;
+        }
         let action = self.hits.at(x, y);
         let repeat_at = if matches!(action, Action::Key(Key::Delete) | Action::Page) {
             self.now + 460
@@ -139,6 +157,12 @@ impl<E: Engine> Browser<E> {
     }
 
     pub fn drag(&mut self, x: i32, y: i32, stamp: u64) {
+        #[cfg(feature = "media")]
+        if let Some(player) = self.player.as_mut() {
+            player.drag(x);
+            self.dirty |= player.scrub.is_some();
+            return;
+        }
         let Some(mut p) = self.press.take() else {
             return;
         };
@@ -185,6 +209,14 @@ impl<E: Engine> Browser<E> {
     }
 
     pub fn up(&mut self, x: i32, y: i32, stamp: u64) {
+        #[cfg(feature = "media")]
+        if let Some(player) = self.player.as_mut() {
+            if player.up(x, y) {
+                self.player = None;
+            }
+            self.dirty = true;
+            return;
+        }
         let Some(p) = self.press.take() else { return };
         self.held = None;
         self.dirty = true;

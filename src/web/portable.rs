@@ -351,6 +351,10 @@ fn read(
     if fetch_styles {
         mobile::choose_sources(&mut doc);
     }
+    #[cfg(feature = "media")]
+    if let Some(base) = site.as_ref() {
+        crate::media::links(&mut doc, base, policy);
+    }
     let reader = Reader::extract(&doc, size);
     if fetch_styles {
         mobile::prepare(&mut doc);

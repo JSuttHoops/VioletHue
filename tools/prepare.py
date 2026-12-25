@@ -66,6 +66,8 @@ def main():
         run(
             sys.executable, "-m", "pip", "install", "--target", tools, "ziglang==0.14.1"
         )
+    if "--media" in sys.argv:
+        run(sys.executable, HERE / "tools/media.py")
     print(f"VioletOS {REVISION[:12]} / Ladybird {PARSER[:12]} ready")
 
 

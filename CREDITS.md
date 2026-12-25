@@ -18,6 +18,12 @@ The row flex and grid adapter uses [Taffy 0.7.7](https://crates.io/crates/taffy/
 
 The additional dependencies brought in by this integration are [grid 0.15.0](https://crates.io/crates/grid/0.15.0) by Armin Becher ([MIT](engine/LICENSE-grid)), [slotmap 1.1.1](https://crates.io/crates/slotmap/1.1.1) by Orson Peters ([Zlib](engine/LICENSE-slotmap)) and the build dependency [version_check 0.9.5](https://crates.io/crates/version_check/0.9.5) by Sergio Benitez ([MIT option](engine/LICENSE-version_check)).
 
+## Video playback
+
+VioletOS Ladybird supplies the player, HTTP byte-range reader and FFmpeg adapter under the [VioletOS license](engine/LICENSE-VioletOS). [The build script](tools/media.py) adapts a copy of the shim to limit resolution, stream count and frame formats. It leaves the SDK unchanged.
+
+The ARM64 player statically links selected components of [FFmpeg 8.1.4](https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz) under [LGPL 2.1 or later](engine/LICENSE-FFmpeg). [The configuration](tools/media.sh) selects MOV/MP4, H.264, AAC and audio resampling. To relink a modified version, build the replacement archives with the same configuration, put them in `build/media` and rerun `.\violet.cmd app build violethue` from the workspace.
+
 ## Graphics and other dependencies
 
 - [percent-encoding](https://crates.io/crates/percent-encoding) and [base64](https://crates.io/crates/base64) decode embedded SVG data before the same static image checks used for downloaded icons.

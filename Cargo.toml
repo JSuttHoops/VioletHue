@@ -11,6 +11,10 @@ members = ["engine"]
 exclude = ["build", "host-sdk"]
 resolver = "3"
 
+[features]
+default = ["media"]
+media = ["engine/media"]
+
 [dependencies]
 engine = { path = "engine" }
 serde = { version = "1", features = ["derive"] }

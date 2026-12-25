@@ -8,6 +8,8 @@ Tap **Explore VioletHue** for an offline tour. Open an article and choose **•�
 
 On startup, dots gather into a violet around a globe. **Settings → Reduce motion** skips the animation. **Use flower on Home** adds a monochrome version to the launcher.
 
+Tap **Play video** on a supported embedded video or open an MP4 link. The [native player](GUIDE.md#video) starts on demand and closes when you leave VioletHue.
+
 Ad blocking is on by default. Open **Settings → Ad blocking** to pause it or adjust ad requests, trackers, redirects, link cleanup and ad spaces. Reload the page after a change. [Filter behavior and limits](GUIDE.md#ad-blocking).
 
 ## Tabs
@@ -28,10 +30,10 @@ flowchart LR
 
 ## Run in the emulator
 
-Place the repo at `apps/violethue` in a [prepared Windows workspace](GUIDE.md#build-from-the-windows-workspace). Run these commands from the folder containing `violet.cmd`.
+Place the repo at `apps/violethue` in a [prepared Windows workspace](GUIDE.md#build-from-the-windows-workspace). Run these commands from the folder containing `violet.cmd` with Docker running in Linux container mode.
 
 ```powershell
-python apps/violethue/tools/prepare.py
+python apps/violethue/tools/prepare.py --media
 .\violet.cmd emulator start
 .\violet.cmd app dev violethue
 .\violet.cmd app test violethue

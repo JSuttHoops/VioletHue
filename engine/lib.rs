@@ -21,6 +21,26 @@ pub mod dom {
     // Only used after selector matching. The SDK still owns construction,
     // index validity, node limits and every source node.
     impl Document {
+        #[cfg(feature = "media")]
+        pub fn play_link(&mut self, id: usize, url: String) {
+            if self.nodes.len() >= MAX_DOM_NODES || self.name(id) != "video" {
+                return;
+            }
+            let node = &mut self.nodes[id - 1];
+            node.kind = Kind::Element {
+                html: true,
+                name: "a".into(),
+                attributes: vec![
+                    ("href".into(), url),
+                    (
+                        "style".into(),
+                        "display:block;padding:14px;background:#eee8ff;color:#5931c8".into(),
+                    ),
+                ],
+            };
+            node.children.clear();
+            self.decorate(id, Kind::Text("Play video".into()), false);
+        }
         pub(crate) fn decorate(&mut self, parent: usize, kind: Kind, before: bool) -> usize {
             let id = self.create(kind);
             self.nodes[id - 1].parent = parent;
@@ -60,6 +80,11 @@ pub mod layout {
 }
 mod rule_key;
 pub mod shield;
+#[cfg(feature = "media")]
+#[allow(dead_code)]
+pub mod video {
+    include!(concat!(env!("OUT_DIR"), "/video.rs"));
+}
 #[allow(dead_code)]
 pub mod net {
     include!(concat!(env!("OUT_DIR"), "/net.rs"));

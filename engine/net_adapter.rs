@@ -225,5 +225,8 @@ pub fn fetch_filtered(policy: Protection,"#,
             }
             cache::put(cache_key, entry, ttl);"#,
     );
+    if std::env::var_os("CARGO_FEATURE_MEDIA").is_some() {
+        super::media_adapter::network(&mut net);
+    }
     fs::write(out.join("net.rs"), net).unwrap();
 }
