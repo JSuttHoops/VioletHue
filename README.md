@@ -23,7 +23,11 @@ Tap **Explore VioletHue** for an offline tour.
 
 You can browse while Ladybird starts. Pages opened during startup stay lightweight so you keep your place. Reload a page after startup to enable its scripts. The first JavaScript page can take minutes in the Windows emulator. VioletOS may ask for network access during startup.
 
-**Help make more sites work and load faster.** In a [signed-out YouTube test](JAVASCRIPT.md#site-checks), a short clip played through twice and we could expand replies in the Windows emulator with the handset memory profile. Playback still depends on the device, memory and video format. Sign-in is untested. Direct MP4 links can use the native player. [Report a site](https://github.com/JSuttHoops/VioletHue/issues/new) with a public URL, what you tried and how long it took. [Contribute a fix](CONTRIBUTING.md) with before-and-after results.
+**VioletHue Full supports signed-out YouTube playback.** Videos may occasionally skip frames. We’re still working on smoother playback. In our [Windows emulator test](JAVASCRIPT.md#site-checks) with the handset memory profile, a 19-second clip played through twice. We also opened comments and expanded replies. Sign-in and longer videos are untested.
+
+Direct MP4 links can use the native player in both builds.
+
+**Help make more sites work and load faster.** [Report a site](https://github.com/JSuttHoops/VioletHue/issues/new) with a public URL, what you tried and how long it took. [Contribute a fix](CONTRIBUTING.md) with before-and-after results.
 
 The [standard release](https://github.com/JSuttHoops/VioletHue/releases/latest) stays lightweight. For Reader, offline articles and VioletHue’s ad filters in the Full build, use **••• → Use lightweight mode**. When VioletHue detects scripts, Ladybird requests the page again through its own network stack. [Full build, request behavior and tests](JAVASCRIPT.md)
 
