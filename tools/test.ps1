@@ -16,9 +16,9 @@ if (-not (Test-Path -LiteralPath (Join-Path $Root "build/sdk/build/ladybird/AK/R
     throw "Prepare the pinned SDK with python apps/violethue/tools/prepare.py before running these tests."
 }
 
-function Invoke-VioletHueCheck {
-    $Exe, $Arguments = $args
-    & $Exe @Arguments
+function Invoke-VioletHueCheck([string] $Exe) {
+    # Preserve a lone script path as one argument, even on a drive with spaces.
+    & $Exe @args
     if ($LASTEXITCODE -ne 0) { throw "$Exe failed ($LASTEXITCODE) during the VioletHue checks" }
 }
 

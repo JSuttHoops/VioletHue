@@ -7,11 +7,11 @@ VioletHue is a denser, more opinionated take on [Violet Ladybird](https://github
 
 <p align="center">
   <a href="assets/nasa.png"><img src="assets/nasa.png" width="32%" alt="NASA's Astronomy Picture of the Day open in VioletHue"></a>
-  <a href="assets/tabs.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/tabs.png"><img src="assets/tabs.gif" width="32%" alt="Swiping through Rust, NASA and Wikipedia, zooming a tab to full screen, then opening Reader"></picture></a>
+  <a href="assets/tabs.gif"><picture><source media="(prefers-reduced-motion: reduce)" srcset="assets/tabs.png"><img src="assets/tabs.gif" width="32%" alt="Swipe through Wikipedia, Rust and NASA, expand a tab to full screen and open Reader in the Ink theme"></picture></a>
   <a href="assets/reader.png"><img src="assets/reader.png" width="32%" alt="Reading Wikipedia's Nebula article with the Ink theme and Source Serif controls"></a>
 </p>
 
-<p align="center"><em>VioletOS emulator captures in a Moto G Play 2024 mockup.</em> <a href="CREDITS.md#screenshots">Page credits</a></p>
+<p align="center"><em>VioletHue in lightweight mode on the VioletOS emulator, shown in Moto G Play 2024 mockups.</em> <a href="CREDITS.md#screenshots">Page credits</a></p>
 
 The bottom search bar and overlapping tab cards were inspired by [Arc Search](https://resources.arc.net/hc/en-us/articles/25482329571479-Arc-for-iOS-Android-Arc-Search), which The Browser Company retired in December 2026.
 

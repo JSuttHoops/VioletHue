@@ -1,6 +1,6 @@
 //! Only the soft background uses a coarse grid. All text, previews, controls
 //! and page pixels are drawn at native resolution on top of it.
-use super::{Canvas, Color, H, PAPER, W, mix};
+use super::{Canvas, Color, H, PAPER, TOP, W, mix};
 
 const STEP: usize = 4;
 const WIDTH: usize = W as usize;
@@ -10,6 +10,20 @@ const ROWS: usize = HEIGHT / STEP;
 const _: () = assert!(WIDTH.is_multiple_of(STEP) && HEIGHT.is_multiple_of(STEP));
 
 pub(super) struct Background(Box<[Color]>);
+
+/// Only extend color into the area under the system clock and battery.
+/// Sample the rendered edge so Reader and both engines share the same path.
+/// Median brightness keeps a few glyphs or icons from changing the fill.
+pub(super) fn extend_page(canvas: &mut Canvas) {
+    let (status, page) = canvas.px.split_at_mut(TOP as usize * WIDTH);
+    let mut samples: [Color; 9] =
+        std::array::from_fn(|i| page[2 * WIDTH + (2 * i + 1) * WIDTH / 18]);
+    let (_, middle, _) = samples.select_nth_unstable_by_key(4, |&pixel| {
+        let [b, g, r, _] = pixel.to_le_bytes();
+        3 * r as u16 + 6 * g as u16 + b as u16
+    });
+    status.fill(*middle | 0xff00_0000);
+}
 
 fn color(x: usize, y: usize) -> Color {
     let v = y as f32 / HEIGHT as f32;
@@ -48,18 +62,11 @@ impl Background {
         }
     }
 
-    pub fn paint(&self, canvas: &mut Canvas, top: usize, light: bool) {
+    pub fn paint(&self, canvas: &mut Canvas, light: bool) {
         // Expand one scanline at a time. Apply the home tint to the small
         // source grid, avoiding a second alpha pass across the whole screen.
-        for (y, row) in self
-            .0
-            .as_chunks::<COLS>()
-            .0
-            .iter()
-            .enumerate()
-            .skip(top / STEP)
-        {
-            let first = (y * STEP).max(top);
+        for (y, row) in self.0.as_chunks::<COLS>().0.iter().enumerate() {
+            let first = y * STEP;
             let end = (y + 1) * STEP;
             let slice = &mut canvas.px[first * WIDTH..end * WIDTH];
             let (line, rest) = slice.split_at_mut(WIDTH);
@@ -81,15 +88,28 @@ impl Background {
 mod tests {
     use super::*;
     #[test]
-    fn small_backdrop_preserves_status_bar_and_full_size_tones() {
+    fn page_edge_extends_only_the_dominant_color_above_the_viewport() {
+        let mut canvas = Canvas::new(WIDTH, HEIGHT);
+        let top = TOP as usize * WIDTH;
+        for color in [0xff1b1922, 0xff000000, 0xfff8f6ef] {
+            canvas.px[top..].fill(color);
+            canvas.px[top + 2 * WIDTH..top + 2 * WIDTH + 300].fill(!color | 0xff00_0000);
+            let before = canvas.px[top..].to_vec();
+            extend_page(&mut canvas);
+            assert!(canvas.px[..top].iter().all(|&v| v == color));
+            assert!(canvas.px[top..] == before);
+        }
+    }
+    #[test]
+    fn small_backdrop_covers_the_status_area_and_keeps_full_size_tones() {
         let bg = Background::default();
         assert_eq!(std::mem::size_of_val(&*bg.0), 288_000);
         let mut canvas = Canvas::new(WIDTH, HEIGHT);
         canvas.px.fill(0x12345678);
-        bg.paint(&mut canvas, 74, true);
-        assert!(canvas.px[..74 * WIDTH].iter().all(|&v| v == 0x12345678));
+        bg.paint(&mut canvas, true);
+        assert_eq!(canvas.px[0], mix(color(2, 2), PAPER, 0.54));
         assert_eq!(canvas.px[74 * WIDTH], mix(color(2, 74), PAPER, 0.54));
-        bg.paint(&mut canvas, 0, false);
+        bg.paint(&mut canvas, false);
         for y in (0..HEIGHT).step_by(11) {
             for x in (0..WIDTH).step_by(7) {
                 let a = canvas.px[y * WIDTH + x];

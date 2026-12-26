@@ -114,7 +114,6 @@ impl Renderer {
             app.dirty = false;
             return R(0, BOTTOM, W, H);
         }
-        u.c.fill(R(0, 0, W, TOP), PAPER);
         if app.panel == Panel::Deck {
             u.deck(app, &self.wash, &mut self.previews);
         } else if app.expanding_tab() && u.expand_tab(app, &self.previews) {
@@ -132,7 +131,7 @@ impl Renderer {
                     && (app.tabs.active().is_some() || app.panel != Panel::Search)
                 {
                     let alpha = app.sheet.value(app.now);
-                    u.c.round_rect_alpha(R(0, TOP, W, H), 0., 0xff171525, 0.18 * alpha);
+                    u.c.round_rect_alpha(R(0, 0, W, H), 0., 0xff171525, 0.18 * alpha);
                 }
                 u.hit(R(0, TOP, W, H), Action::Dismiss);
                 match app.panel {
@@ -266,7 +265,7 @@ impl Ui<'_> {
             app.panel,
             Panel::Search | Panel::Providers | Panel::Instance
         );
-        wash.paint(self.c, TOP as usize, true);
+        wash.paint(self.c, true);
         let cy = if search { brand::CENTER } else { 530 };
         let pitch = if search { brand::PITCH } else { 7. };
         brand::draw(
@@ -420,6 +419,7 @@ impl Ui<'_> {
             self.hit(v, Action::Page);
         }
         self.c.reset_clip();
+        background::extend_page(self.c);
         if !app.keyboard {
             self.toolbar(app, tab);
         }

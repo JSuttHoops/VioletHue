@@ -272,7 +272,7 @@ impl Ui<'_> {
         // Fade the deck, including the row of controls, on the retained canvas.
         // No second screen buffer or live layout is needed during the zoom.
         self.c
-            .round_rect_alpha(R(0, TOP, W, H), 0., PAPER, (progress * 2.).min(1.));
+            .round_rect_alpha(R(0, 0, W, H), 0., PAPER, (progress * 2.).min(1.));
         self.c.set_clip(R(0, TOP, lerp(edge, W), BOTTOM));
         if !tab.protected_input
             && let Some(pre) = thumbs
@@ -301,7 +301,7 @@ impl Ui<'_> {
         wash: &Background,
         thumbs: &mut Thumbnails,
     ) {
-        wash.paint(self.c, 0, false);
+        wash.paint(self.c, false);
         self.hit(R(0, TOP, W, H), Action::Dismiss);
         let n = a.tabs.all.len();
         if n == 0 {
